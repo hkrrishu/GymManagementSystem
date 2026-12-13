@@ -40,7 +40,7 @@ Before running the database and build commands, set `MONGODB_URI` and the genera
 
 ### Create the owner account
 
-Set `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PHONE`, and `ADMIN_PASSWORD` in `backend/.env` temporarily, then run `npm run admin:create`. The owner password needs at least 12 characters and at most 72 UTF-8 bytes. Remove the four setup values after the command succeeds. Sign in at `/login.html` and create plans or trainers in the owner workspace. An email already registered to a member is rejected by the script.
+Set `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PHONE`, and `ADMIN_PASSWORD` in `backend/.env` temporarily, then run `npm run admin:create`. GymPulse requires at least 8 characters after trimming surrounding whitespace and at most 72 UTF-8 bytes for owner and member passwords. Remove the four setup values after the command succeeds. Sign in at `/login.html` and create plans or trainers in the owner workspace. An email already registered to a member is rejected by the script.
 
 ### Cashfree sandbox
 
@@ -137,9 +137,9 @@ A user can have many purchases, check-ins and training interests. A plan can hav
 | Authentication and configuration | jsonwebtoken 9.0.3, bcrypt 6.0.0, dotenv 18.0.10 |
 | Integrations | Cashfree Node SDK 6.0.6 and Cashfree Web SDK v3, official Brevo SDK 6.2.0, cron 4.4.2, qrcode 1.5.4 |
 | Frontend | HTML5, CSS3 and vanilla JavaScript, compiled Tailwind CSS 4.3.5, GSAP and ScrollTrigger 3.15.1, Lenis 1.3.30, Chart.js 4.6.3, Lucide 1.91.0 |
-| Typography | Self-hosted Inter and Manrope variable fonts via Fontsource. The frontend build includes font and library notices |
+| Typography | System sans-serif stack, matching the public reference’s computed typography. The frontend build includes the existing font and library notices |
 
-The frontend uses a near-black emerald palette, an off-white light mode, and responsive layouts for the public, owner and member pages. The public dashboard is assembled from HTML, CSS and SVG and labeled as a demonstration. GSAP and ScrollTrigger handle entrances, chart strokes, counters and selective scroll effects. Lenis and pointer motion run on compatible desktop devices. The application respects the device’s reduced-motion preference. Chart.js draws database-backed charts in the owner workspace.
+The frontend uses a permanent near-black and emerald theme and responsive layouts for the public, owner and member pages. The public dashboard is assembled from HTML, CSS and SVG and labeled as a demonstration. GSAP and ScrollTrigger handle entrances, chart strokes, counters and selective scroll effects. Lenis and pointer motion run on compatible desktop devices. The application respects the device’s reduced-motion preference. Chart.js draws database-backed charts in the owner workspace.
 
 The backend follows the controller, model, route, middleware and service organization of the [Salon Appointment Booking System](https://github.com/hkrrishu/SalonAppointmentBookingSystem). The design uses the atmosphere of the [commercial GymPulse reference](https://www.gympulse.co.in/#features) with independently designed branding, layout and copy.
 

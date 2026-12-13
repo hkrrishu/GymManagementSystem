@@ -33,6 +33,7 @@
     event.preventDefault();
     feedback(form);
     try {
+      if (signup) Gym.validatePassword(form.elements.password.value);
       const data = await busy(event.submitter, () => api("/user/" + (signup ? "signup" : "login"), {
         method: "POST", body: Object.fromEntries(new FormData(form)),
       }));

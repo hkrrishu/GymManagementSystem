@@ -1,6 +1,6 @@
-window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, initialToday) {
-  const { $, api, icon, esc, dateKey, time, empty } = Gym;
-  let month = initialToday.slice(0, 7);
+window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, initialToday, { api, signal: viewSignal, state }) {
+  const { $, icon, dateKey, time, empty } = Gym;
+  let month = state.month || initialToday.slice(0, 7);
   let request;
   const monthText = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -60,6 +60,7 @@ window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, in
     const value = new Date(month + "-01T00:00:00Z");
     value.setUTCMonth(value.getUTCMonth() + Number(shift));
     month = value.toISOString().slice(0, 7);
+    state.month = month;
     load(shift);
   });
   await load();

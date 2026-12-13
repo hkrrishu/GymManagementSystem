@@ -1,7 +1,6 @@
-(() => {
-  const { $, api, date, money, esc, icon, busy, protect, workspace, loginUrl, errorPanel } = Gym;
-  const main = $("#main");
-  const order = new URLSearchParams(location.search).get("order_id");
+Gym.pages.payment = async function paymentSection({ $, api, content: main, route, signal }) {
+  const { date, money, esc, icon, busy } = Gym;
+  const order = route.url.searchParams.get("order_id");
 
   function render(result) {
     const paid = result?.status === "paid" && result.membership;
@@ -25,25 +24,17 @@
       const result = await busy(button, () => api("/payment/status/" + encodeURIComponent(order), { method: "POST" }));
       render(result);
     } catch (error) {
-      if (error.status === 401) { location.replace(loginUrl()); return; }
+      if (signal.aborted || error.status === 401) return;
       const box = $("#payment-error");
       box.textContent = error.message;
       box.hidden = false;
     }
   }
 
-  async function init() {
-    try {
-      const user = await protect("user");
-      if (!user) return;
-      workspace(user, "/membership.html");
-      if (!order || !/^[\w-]{1,64}$/.test(order)) {
-        main.innerHTML = '<section class="panel checkin-wrap"><h1>No order selected</h1><p>Choose a payment from your history.</p><a class="button primary" href="/profile.html#payment-history">Payment history</a></section>';
-        return;
-      }
-      render();
-      await verify($("[data-verify]"));
-    } catch (error) { errorPanel(main, error); }
+  if (!order || !/^[\w-]{1,64}$/.test(order)) {
+    main.innerHTML = '<section class="panel checkin-wrap"><h1>No order selected</h1><p>Choose a payment from your history.</p><a class="button primary" href="/profile.html#payment-history">Payment history</a></section>';
+    return;
   }
-  init();
-})();
+  render();
+  await verify($("[data-verify]"));
+};

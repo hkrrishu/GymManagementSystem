@@ -6,7 +6,7 @@ const { test } = require("node:test");
 const mongoose = require("mongoose");
 
 const testUri = process.env.GYMPULSE_TEST_MONGODB_URI;
-const regularUser = { name: "Asha Test", email: "asha@example.test", phone: "9876543210", password: "test-password-123" };
+const regularUser = { name: "Asha Test", email: "asha@example.test", phone: "9876543210", password: "test7890" };
 const secondUser = { ...regularUser, name: "Ishan Test", email: "ishan@example.test", phone: "9876543211" };
 const planFields = { name: "Starter", description: "Gym floor access", durationDays: 30, pricePaise: 129900, active: true };
 const trainerFields = { name: "Trainer Test", specialization: "Strength", bio: "Resistance training", pricePaise: 250000, active: true };

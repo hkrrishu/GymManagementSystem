@@ -1,13 +1,12 @@
-(() => {
-  const { $, all, api, esc, icon, date, dateKey, time, money, status, table, pagination, empty, pageHead,
-    dialog, confirm, field, feedback, busy, toast, protect, workspace, paymentTable, attendanceTable, errorPanel } = Gym;
-  const main = $("#main");
-  const requested = new URLSearchParams(location.search).get("view");
-  const view = ["members", "plans", "trainers", "attendance", "payments"].includes(requested) ? requested : "overview";
+Gym.pages.admin = async function ownerSection({
+  $, api, content: main, route, state, signal: viewSignal, dialog, confirm, toast, animate,
+}) {
+  const { esc, icon, date, dateKey, time, money, status, table, pagination, empty, pageHead,
+    field, feedback, busy, paymentTable, attendanceTable } = Gym;
+  const view = route.selected;
   const base = "/admin/";
-  const state = { page: 1, q: "", status: "", date: "" };
+  state.page ??= 1;
   let timezone = "Asia/Kolkata";
-  let charts = [];
   let listRequest;
   let items = [];
   const views = {
@@ -57,24 +56,32 @@
       ${panel("Recent check-ins", checkIns)}${panel("Recent payments", paymentTable(data.recentPayments, true, timezone))}</div>`;
     function paintCharts() {
       if (!window.Chart) return;
-      for (const chart of charts) chart.destroy();
-      charts = [];
       const styles = getComputedStyle(document.documentElement);
       const accent = styles.getPropertyValue("--accent").trim();
       const green = styles.getPropertyValue("--accent-bg").trim();
       const grid = styles.getPropertyValue("--line").trim();
       const muted = styles.getPropertyValue("--muted").trim();
-      const colors = [accent, "#769cab", "#a58cb8", "#b99a67", "#649680", "#849b63"];
+      const surface = styles.getPropertyValue("--surface").trim();
+      const ink = styles.getPropertyValue("--text").trim();
+      const colors = [accent, "#ffa028", "#8a8a8a", "#ff5050", "#0fa858", "#a9aca9"];
+      const fillRevenue = ({ chart }) => {
+        if (!chart.chartArea) return green;
+        const { top, bottom } = chart.chartArea;
+        const gradient = chart.ctx.createLinearGradient(0, top, 0, bottom);
+        gradient.addColorStop(0, "rgba(31,206,126,.26)");
+        gradient.addColorStop(1, "rgba(31,206,126,0)");
+        return gradient;
+      };
       for (const chart of chartRows) {
         const canvas = $("#chart-" + chart.id);
         if (!canvas) continue;
         const ring = chart.type === "doughnut";
         const revenue = chart.id === "revenue";
-        charts.push(new Chart(canvas, {
+        const instance = new Chart(canvas, {
           type: chart.type,
           data: { labels: chart.labels, datasets: [{
-            data: chart.items.map((row) => revenue ? row.value / 100 : row.value), borderColor: ring ? grid : accent,
-            backgroundColor: ring ? chart.items.map((_, index) => colors[index % colors.length]) : chart.type === "line" ? green : accent,
+            data: chart.items.map((row) => revenue ? row.value / 100 : row.value), borderColor: ring ? surface : accent,
+            backgroundColor: ring ? chart.items.map((_, index) => colors[index % colors.length]) : chart.type === "line" ? fillRevenue : accent,
             borderWidth: ring ? 2 : 1.5, borderRadius: 5, tension: .32, fill: chart.type === "line", pointRadius: 2,
           }] },
           options: {
@@ -84,15 +91,15 @@
               y: { beginAtZero: true, ticks: { color: muted, precision: 0 }, grid: { color: grid } } },
             plugins: {
               legend: { display: ring, position: "bottom", labels: { color: muted, boxWidth: 11 } },
-              tooltip: { callbacks: { label: (point) => revenue ? money(point.raw * 100) : String(point.raw) } },
+              tooltip: { backgroundColor: surface, titleColor: ink, bodyColor: ink, borderColor: grid, borderWidth: 1, padding: 11, callbacks: { label: (point) => revenue ? money(point.raw * 100) : String(point.raw) } },
             },
           },
-        }));
+        });
+        viewSignal.addEventListener("abort", () => instance.destroy(), { once: true });
       }
     }
     paintCharts();
-    document.addEventListener("gympulse:theme", paintCharts);
-    window.GymMotion?.cards(main);
+    animate();
   }
 
   function filters() {
@@ -129,16 +136,20 @@
     ]), "No check-ins match these filters");
   }
 
-  async function loadList(page = state.page) {
+  async function loadList(page = state.page, refresh = false) {
+    if (viewSignal.aborted) return;
     const host = $("#admin-list");
-    listRequest?.abort();
-    listRequest = new AbortController();
-    const { signal } = listRequest;
     state.page = page;
     const query = new URLSearchParams({ page });
     if (state.q) query.set("q", state.q);
     if (state.status) query.set("status", state.status);
     if (state.date) query.set("date", state.date);
+    const key = String(query);
+    if (!refresh && listRequest?.key === key) return;
+    listRequest?.controller.abort();
+    const controller = new AbortController();
+    listRequest = { key, controller };
+    const signal = AbortSignal.any([viewSignal, controller.signal]);
     host.setAttribute("aria-busy", "true");
     try {
       const data = await api(base + view + "?" + query, { signal });
@@ -154,7 +165,12 @@
       host.innerHTML = rowsFor(data) + pagination(data, "page");
     } catch (error) {
       if (!signal.aborted) host.innerHTML = empty("Unable to load records", error.message) + action("retry", "Retry");
-    } finally { if (!signal.aborted) host.removeAttribute("aria-busy"); }
+    } finally {
+      if (listRequest?.controller === controller) {
+        listRequest = undefined;
+        host.removeAttribute("aria-busy");
+      }
+    }
   }
 
   function localInput(dateValue = new Date()) {
@@ -233,6 +249,7 @@
       feedback(form);
       const values = Object.fromEntries(new FormData(form));
       try {
+        if (view === "members" && !row) Gym.validatePassword(values.password);
         if (view === "attendance") values.checkedInAt = localToIso(values.checkedInAt);
         if (view === "plans" || view === "trainers") {
           values.active = form.elements.active.checked;
@@ -244,7 +261,7 @@
         await busy(event.submitter, () => api(base + view + (row ? "/" + row._id : ""), { method: row ? "PUT" : "POST", body: values }));
         modal.close();
         toast(row ? "Changes saved" : singular[0].toUpperCase() + singular.slice(1) + " added");
-        await loadList();
+        await loadList(state.page, true);
       } catch (error) { feedback(form, error.message); }
     });
   }
@@ -277,7 +294,7 @@
     }
     modal.addEventListener("click", (event) => {
       const button = event.target.closest("[data-number]");
-      if (!button) return;
+      if (!button || $("[data-member-detail]", modal)?.getAttribute("aria-busy") === "true") return;
       pages[button.dataset.action] = Number(button.dataset.number);
       load();
     });
@@ -288,6 +305,7 @@
     const modal = dialog(row.name + " · Members", '<div data-associated><div class="skeleton"></div></div>', "wide");
     const host = $("[data-associated]", modal);
     async function load(page) {
+      host.setAttribute("aria-busy", "true");
       try {
         const data = await api(base + view + "/" + row._id + "/members?page=" + page);
         host.innerHTML = table(["Member", "Email", "Status", view === "plans" ? "Expires" : "Requested"], data.items.map((item) => [
@@ -295,10 +313,11 @@
           date(view === "plans" ? item.expiresAt : item.createdAt, timezone),
         ]), "No associated members yet") + pagination(data, "association-page");
       } catch (error) { host.innerHTML = empty("Unable to load associated members", error.message); }
+      finally { host.removeAttribute("aria-busy"); }
     }
     modal.addEventListener("click", (event) => {
       const button = event.target.closest("[data-action=association-page]");
-      if (button) load(Number(button.dataset.number));
+      if (button && host.getAttribute("aria-busy") !== "true") load(Number(button.dataset.number));
     });
     load(1);
   }
@@ -333,51 +352,47 @@
       if (operation === "deactivate" && row && await confirm("Deactivate " + row.name + "?", "The member will lose account access. Attendance and payment history will remain available.", "Deactivate")) {
         await busy(button, () => api(base + "members/" + row._id, { method: "DELETE" }));
         toast("Member deactivated");
-        await loadList();
+        await loadList(state.page, true);
       }
       if (operation === "reactivate" && row) {
         await busy(button, () => api(base + "members/" + row._id, { method: "PUT",
           body: { name: row.name, email: row.email, phone: row.phone, active: true } }));
         toast("Member reactivated");
-        await loadList();
+        await loadList(state.page, true);
       }
       if (operation === "remove" && row && await confirm("Remove this check-in?", "This deletes the attendance entry for " + dateKey(row.attendanceDate) + ".", "Remove check-in")) {
         await busy(button, () => api(base + "attendance/" + row._id, { method: "DELETE" }));
         toast("Attendance removed");
-        await loadList();
+        await loadList(state.page, true);
       }
     } catch (error) { toast(error.message, "error"); }
   }
 
-  async function init() {
-    try {
-      const user = await protect("admin");
-      if (!user) return;
-      workspace(user, view);
-      if (view === "overview") {
-        const dashboard = await api(base + "dashboard");
-        timezone = dashboard.timezone;
-        drawDashboard(dashboard);
-        return;
-      }
-      ({ timezone } = await api(base + "settings"));
-      const config = views[view];
-      const actions = (config.action ? action("add", config.action, "", true, "plus") : "") +
-        (view === "attendance" ? action("qr", "Attendance QR", "", false, "qr-code") : "");
-      main.innerHTML = pageHead(config.title, config.copy, '<div class="flex flex-wrap gap-2">' + actions + "</div>") +
-        '<section class="panel">' + filters() + (view === "attendance" ? '<p id="attendance-filter" class="muted mb-2"></p>' : "") +
-        '<div id="admin-list" aria-live="polite"><div class="skeleton"></div></div></section>';
-      $("#filters")?.addEventListener("submit", (event) => {
-        event.preventDefault();
-        const query = Object.fromEntries(new FormData(event.currentTarget));
-        state.q = query.q || "";
-        state.status = query.status || "";
-        if (view === "attendance") state.date = query.date || "all";
-        loadList(1);
-      });
-      main.addEventListener("click", listAction);
-      await loadList(1);
-    } catch (error) { errorPanel(main, error); }
+  if (view === "overview") {
+    const dashboard = await api(base + "dashboard");
+    timezone = dashboard.timezone;
+    drawDashboard(dashboard);
+    return;
   }
-  init();
-})();
+  ({ timezone } = await api(base + "settings"));
+  const config = views[view];
+  const actions = (config.action ? action("add", config.action, "", true, "plus") : "") +
+    (view === "attendance" ? action("qr", "Attendance QR", "", false, "qr-code") : "");
+  main.innerHTML = pageHead(config.title, config.copy, '<div class="flex flex-wrap gap-2">' + actions + "</div>") +
+    '<section class="panel">' + filters() + (view === "attendance" ? '<p id="attendance-filter" class="muted mb-2"></p>' : "") +
+    '<div id="admin-list" aria-live="polite"><div class="skeleton"></div></div></section>';
+  const form = $("#filters");
+  if (form?.elements.q) form.elements.q.value = state.q || "";
+  if (form?.elements.status) form.elements.status.value = state.status || "";
+  if (form?.elements.date) form.elements.date.value = state.date === "all" ? "" : state.date || "";
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const query = Object.fromEntries(new FormData(event.currentTarget));
+    state.q = query.q || "";
+    state.status = query.status || "";
+    if (view === "attendance") state.date = query.date || "all";
+    loadList(1);
+  });
+  main.addEventListener("click", listAction);
+  await loadList();
+};

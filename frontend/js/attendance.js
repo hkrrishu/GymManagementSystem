@@ -1,6 +1,5 @@
-(() => {
-  const { $, api, date, time, icon, esc, busy, protect, workspace, toast, errorPanel, loginUrl } = Gym;
-  const main = $("#main");
+Gym.pages.attendance = async function attendanceSection({ $, api, content: main, signal, toast }) {
+  const { date, time, icon, esc, busy } = Gym;
 
   function render(data, record, alreadyMarked = true) {
     const heading = record ? (alreadyMarked ? "Already checked in" : "Check-in recorded") : "Mark attendance";
@@ -23,7 +22,7 @@
         $(".checkin-wrap h1").focus();
         if (!result.alreadyMarked) toast("Attendance recorded");
       } catch (error) {
-        if (error.status === 401) { location.replace(loginUrl()); return; }
+        if (signal.aborted || error.status === 401) return;
         if (error.status === 403) { render({ ...data, eligible: false }, null); return; }
         const box = $("#check-in-error");
         box.textContent = error.message;
@@ -32,14 +31,6 @@
     });
   }
 
-  async function init() {
-    try {
-      const user = await protect("user");
-      if (!user) return;
-      workspace(user, "/attendance.html");
-      const data = await api("/attendance/eligibility");
-      render(data, data.record);
-    } catch (error) { errorPanel(main, error); }
-  }
-  init();
-})();
+  const data = await api("/attendance/eligibility");
+  render(data, data.record);
+};

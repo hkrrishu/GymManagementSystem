@@ -1,8 +1,8 @@
-(() => {
-  const { $, api, esc, icon, date, status, empty, pageHead, protect, workspace, field, busy, feedback, toast,
-    paymentTable, attendanceTable, pagination, errorPanel } = Gym;
-  const main = $("#main");
-  const profile = document.body.dataset.screen === "profile";
+Gym.pages.dashboard = async function memberSection({
+  $, api, content: main, route, state, signal, toast, animate,
+}) {
+  const { esc, icon, date, status, empty, pageHead, field, busy, feedback, paymentTable, attendanceTable, pagination } = Gym;
+  const profile = route.selected === "/profile.html";
   let timezone;
 
   function membershipPanel(data) {
@@ -28,21 +28,34 @@
   }
 
   async function history(container, endpoint, render) {
+    let request;
     async function load(page) {
+      if (request?.page === page) return;
+      request?.controller.abort();
+      const controller = new AbortController();
+      request = { page, controller };
+      const pending = AbortSignal.any([signal, controller.signal]);
+      state[endpoint] = page;
       container.setAttribute("aria-busy", "true");
       try {
-        const data = await api(endpoint + "?page=" + page);
+        const data = await api(endpoint + "?page=" + page, { signal: pending });
         container.innerHTML = render(data.items, timezone) + pagination(data, "page-history");
         if (page > 1) $("table", container)?.closest("[tabindex]")?.focus();
       } catch (error) {
+        if (pending.aborted) return;
         container.innerHTML = empty("History unavailable", error.message) + '<button class="button secondary mt-2" data-action="page-history" data-number="' + page + '">Retry</button>';
-      } finally { container.removeAttribute("aria-busy"); }
+      } finally {
+        if (request?.controller === controller) {
+          request = undefined;
+          container.removeAttribute("aria-busy");
+        }
+      }
     }
     container.addEventListener("click", (event) => {
       const control = event.target.closest("[data-action=page-history]");
       if (control) load(Number(control.dataset.number));
     });
-    await load(1);
+    await load(state[endpoint] || 1);
   }
 
   function editProfile(data) {
@@ -70,8 +83,6 @@
         form.elements.name.value = data.user.name;
         form.elements.email.value = data.user.email;
         form.elements.phone.value = data.user.phone;
-        $(".top-name").textContent = data.user.name;
-        $(".workspace-top .avatar").textContent = data.user.name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join("").toUpperCase();
         notice.innerHTML = icon("check-circle") + " Profile updated";
         notice.hidden = false;
         toast("Profile updated");
@@ -79,39 +90,30 @@
     });
   }
 
-  async function init() {
-    try {
-      const user = await protect("user");
-      if (!user) return;
-      workspace(user, profile ? "/profile.html" : "/dashboard.html");
-      const data = await api("/user/dashboard");
-      timezone = data.timezone;
-      if (profile) {
-        main.innerHTML = pageHead("My profile", "Manage your account and review your gym activity.") + `<div class="stack">
-          <div class="columns">${editProfile(data)}${membershipPanel(data)}</div>
-          <div class="columns"><section class="panel" id="member-calendar"><div class="skeleton"></div></section>${trainingPanel(data.trainings)}</div>
-          <section class="panel"><div class="panel-head"><h2>Attendance history</h2></div><div id="attendance-history"><div class="skeleton"></div></div></section>
-          <section class="panel" id="payment-history"><div class="panel-head"><h2>Payment history</h2></div><div id="payments"><div class="skeleton"></div></div></section></div>`;
-        attachEdit();
-        if (location.hash === "#payment-history") $("#payment-history").scrollIntoView();
-        history($("#attendance-history"), "/attendance/history", attendanceTable);
-        history($("#payments"), "/user/payments", (items) => paymentTable(items, false, timezone));
-      } else {
-        main.innerHTML = pageHead("Welcome, " + user.name.split(" ")[0], "Keep track of your membership and every visit.",
-          '<a class="button primary" href="/attendance.html">' + icon("scan-line") + " Check in</a>") + `<div class="stack">
-          <div class="columns">${membershipPanel(data)}
-            <section class="panel"><div class="panel-head"><h2>Your attendance</h2>${icon("activity")}</div>
-            <dl class="detail-grid"><div><dt>Visits this month</dt><dd class="text-2xl" data-count="${data.monthAttendance}">${data.monthAttendance}</dd></div>
-            <div><dt>All-time visits</dt><dd class="text-2xl" data-count="${data.attendanceTotal}">${data.attendanceTotal}</dd></div></dl>
-            <p class="muted">${data.attendanceTotal ? "See each recorded visit on your attendance calendar." : "Your first check-in will appear here."}</p>
-            <a class="text-link mt-3" href="/profile.html">View profile ${icon("arrow-up-right")}</a></section></div>
-          <div class="columns"><section class="panel" id="member-calendar"><div class="skeleton"></div></section>${trainingPanel(data.trainings)}</div>
-          <section class="panel"><div class="panel-head"><h2>Recent payments</h2><a class="text-link" href="/profile.html#payment-history">Payment history ${icon("arrow-up-right")}</a></div>
-          ${paymentTable(data.payments, false, timezone)}</section></div>`;
-      }
-      window.GymMotion?.cards(main);
-      mountAttendanceCalendar($("#member-calendar"), data.today);
-    } catch (error) { errorPanel(main, error); }
+  const data = await api("/user/dashboard");
+  timezone = data.timezone;
+  if (profile) {
+    main.innerHTML = pageHead("My profile", "Manage your account and review your gym activity.") + `<div class="stack">
+      <div class="columns">${editProfile(data)}${membershipPanel(data)}</div>
+      <div class="columns"><section class="panel" id="member-calendar"><div class="skeleton"></div></section>${trainingPanel(data.trainings)}</div>
+      <section class="panel"><div class="panel-head"><h2>Attendance history</h2></div><div id="attendance-history"><div class="skeleton"></div></div></section>
+      <section class="panel" id="payment-history"><div class="panel-head"><h2>Payment history</h2></div><div id="payments"><div class="skeleton"></div></div></section></div>`;
+    attachEdit();
+    history($("#attendance-history"), "/attendance/history", attendanceTable);
+    history($("#payments"), "/user/payments", (items) => paymentTable(items, false, timezone));
+  } else {
+    main.innerHTML = pageHead("Welcome, " + data.user.name.split(" ")[0], "Keep track of your membership and every visit.",
+      '<a class="button primary" href="/attendance.html">' + icon("scan-line") + " Check in</a>") + `<div class="stack">
+      <div class="columns">${membershipPanel(data)}
+        <section class="panel"><div class="panel-head"><h2>Your attendance</h2>${icon("activity")}</div>
+        <dl class="detail-grid"><div><dt>Visits this month</dt><dd class="text-2xl" data-count="${data.monthAttendance}">${data.monthAttendance}</dd></div>
+        <div><dt>All-time visits</dt><dd class="text-2xl" data-count="${data.attendanceTotal}">${data.attendanceTotal}</dd></div></dl>
+        <p class="muted">${data.attendanceTotal ? "See each recorded visit on your attendance calendar." : "Your first check-in will appear here."}</p>
+        <a class="text-link mt-3" href="/profile.html">View profile ${icon("arrow-up-right")}</a></section></div>
+      <div class="columns"><section class="panel" id="member-calendar"><div class="skeleton"></div></section>${trainingPanel(data.trainings)}</div>
+      <section class="panel"><div class="panel-head"><h2>Recent payments</h2><a class="text-link" href="/profile.html#payment-history">Payment history ${icon("arrow-up-right")}</a></div>
+      ${paymentTable(data.payments, false, timezone)}</section></div>`;
   }
-  init();
-})();
+  animate();
+  mountAttendanceCalendar($("#member-calendar"), data.today, { api, signal, state });
+};

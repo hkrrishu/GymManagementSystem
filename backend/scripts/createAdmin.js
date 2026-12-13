@@ -2,12 +2,12 @@ require("../utils/config");
 const mongoose = require("mongoose");
 const connect = require("../utils/dbConnection");
 const { addMember } = require("../controllers/userController");
+const validate = require("../utils/validation");
 const { jwtSecret } = require("../utils/config");
 
 async function main() {
   jwtSecret();
-  const password = process.env.ADMIN_PASSWORD;
-  if (!password || password.length < 12) throw new Error("Set ADMIN_PASSWORD to at least 12 characters");
+  const password = validate.password(process.env.ADMIN_PASSWORD);
   await connect();
   const user = await addMember({
     name: process.env.ADMIN_NAME, email: process.env.ADMIN_EMAIL, phone: process.env.ADMIN_PHONE, password,

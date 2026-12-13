@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { emailTemplate } = require("../services/emailService");
 const { dateKey, dayAt, membershipStatus } = require("../utils/dates");
-const { search, imageUrl } = require("../utils/validation");
+const { search, imageUrl, password } = require("../utils/validation");
 const cashfree = require("../services/cashfreeService");
 const { createHmac } = require("node:crypto");
 
@@ -48,4 +48,12 @@ test("Cashfree SDK validates the signature against the unmodified webhook body",
   const signature = createHmac("sha256", process.env.CASHFREE_CLIENT_SECRET).update(timestamp + raw).digest("base64");
   assert.equal(cashfree.verifyWebhook(signature, raw, timestamp).data.order.order_id, "fixture");
   assert.throws(() => cashfree.verifyWebhook(signature, raw.replace("123.00", "123"), timestamp), { status: 401 });
+});
+
+test("passwords accept eight characters and retain the bcrypt byte limit", () => {
+  assert.equal(password("test7890"), "test7890");
+  assert.equal(password("é".repeat(36)), "é".repeat(36));
+  assert.throws(() => password("test789"), { status: 400, message: /at least 8 characters/ });
+  assert.throws(() => password(" test789 "), { status: 400 });
+  assert.throws(() => password("é".repeat(37)), { status: 400 });
 });

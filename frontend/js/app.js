@@ -18,17 +18,6 @@
   const dateKey = (value) => value ? date(value + "T12:00:00Z", "UTC") : "—";
   const initials = (name) => esc(name.trim().split(/\s+/).slice(0, 2).map((piece) => Array.from(piece)[0]).join("").toUpperCase());
   const brand = () => '<a class="brand" href="/" aria-label="GymPulse home"><img src="/assets/logo.svg" alt=""><span class="brand-text">GymPulse</span></a>';
-  const themeButton = () => '<button type="button" class="icon-button theme-button" data-theme-toggle></button>';
-  function paintThemeButtons() {
-    const light = document.documentElement.dataset.theme === "light";
-    for (const button of all("[data-theme-toggle]")) {
-      const label = light ? "Switch to dark theme" : "Switch to light theme";
-      button.setAttribute("aria-label", label);
-      button.title = label;
-      button.innerHTML = icon(light ? "moon" : "sun");
-    }
-  }
-
   async function api(path, options = {}) {
     const { method = "GET", body, signal } = options;
     const response = await fetch("/api" + path, {
@@ -69,13 +58,7 @@
     return "/login.html?next=" + encodeURIComponent(path);
   }
 
-  async function protect(role) {
-    const user = await session();
-    if (!user) { location.replace(loginUrl()); return null; }
-    if (user.role !== role) { location.replace(home(user)); return null; }
-    return user;
-  }
-
+  let stopHeader;
   function header() {
     const host = $("[data-header]");
     if (!host) return;
@@ -83,7 +66,7 @@
       <nav id="site-nav" class="site-nav" aria-label="Main navigation">
         <a href="/#features">Features</a><a href="/membership.html">Memberships</a><a href="/trainers.html">Trainers</a><a class="mobile-menu" href="/login.html">Log in</a>
       </nav>
-      <div class="site-actions">${themeButton()}<span class="flex items-center gap-1" data-site-account><a href="/login.html" class="button ghost">Log in</a><a href="/signup.html" class="button primary">Join GymPulse ${icon("arrow-up-right")}</a></span>
+      <div class="site-actions"><span class="flex items-center gap-1" data-site-account><a href="/login.html" class="button ghost">Log in</a><a href="/signup.html" class="button primary">Join GymPulse ${icon("arrow-up-right")}</a></span>
       <button type="button" class="icon-button mobile-menu" data-nav-toggle aria-label="Open menu" aria-controls="site-nav" aria-expanded="false">${icon("menu")}</button></div></div>`;
     const current = location.pathname;
     all(".site-nav a", host).find((link) => link.getAttribute("href") === current)?.setAttribute("aria-current", "page");
@@ -97,6 +80,7 @@
     }
     const update = () => host.classList.toggle("scrolled", window.scrollY > 6);
     addEventListener("scroll", update, { passive: true });
+    stopHeader = () => removeEventListener("scroll", update);
     update();
   }
 
@@ -115,14 +99,13 @@
     ["/trainers.html", "Trainers", "dumbbell"], ["/attendance.html", "Check in", "scan-line"], ["/profile.html", "Profile", "user-round"],
   ];
 
-  function workspace(user, selected) {
+  function workspace(user) {
     document.body.classList.add("workspace");
     const owner = user.role === "admin";
     const links = (owner ? ownerSections : memberSections).map(([key, label, symbol]) => {
       const href = owner ? "/admin.html?view=" + key : key;
-      return `<a href="${href}" ${key === selected ? 'aria-current="page"' : ""} title="${label}">${icon(symbol)}<span class="nav-text">${label}</span></a>`;
+      return `<a href="${href}" data-section="${key}" title="${label}">${icon(symbol)}<span class="nav-text">${label}</span></a>`;
     }).join("");
-    const title = (owner ? ownerSections : memberSections).find(([key]) => key === selected)?.[1] || "Workspace";
     const main = $("#main");
     main.insertAdjacentHTML("beforebegin", `<div class="workspace-grid">
       <button type="button" class="sidebar-backdrop" tabindex="-1" aria-label="Close navigation"></button>
@@ -133,9 +116,10 @@
       <div class="workspace-content"><header class="workspace-top"><div>
         <button type="button" class="icon-button workspace-mobile-open" data-workspace-menu aria-label="Open navigation" aria-expanded="false" aria-controls="workspace-nav">${icon("menu")}</button>
         <button type="button" class="icon-button workspace-collapse" data-workspace-collapse aria-label="Collapse sidebar" aria-expanded="true" aria-controls="workspace-nav">${icon("panel-left")}</button>
-        <span class="crumb">${title}</span></div><div>${themeButton()}<span class="avatar" aria-hidden="true">${initials(user.name)}</span><span class="top-name">${esc(user.name)}</span></div></header></div></div>`);
+        <span class="crumb"></span></div><div><span class="avatar" aria-hidden="true">${initials(user.name)}</span><span class="top-name">${esc(user.name)}</span></div></header></div></div>`);
     $(".workspace-content").append(main);
     main.className = "workspace-main";
+    stopHeader?.();
     $("[data-header]")?.remove();
     $("[data-footer]")?.remove();
     try {
@@ -144,7 +128,6 @@
       $("[data-workspace-collapse]").setAttribute("aria-expanded", String(!collapsed));
       $("[data-workspace-collapse]").setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
     } catch {}
-    paintThemeButtons();
   }
 
   function toggleNav(button, open) {
@@ -181,6 +164,12 @@
     finally {
       button.disabled = false;
       button.innerHTML = original;
+    }
+  }
+
+  function validatePassword(password) {
+    if (password.trim().length < 8 || new TextEncoder().encode(password).length > 72) {
+      throw new Error("Use a password with at least 8 characters and at most 72 bytes");
     }
   }
 
@@ -245,9 +234,9 @@
     return modal;
   }
 
-  function confirm(title, message, label = "Confirm") {
+  function confirm(title, message, label = "Confirm", openDialog = dialog) {
     return new Promise((resolve) => {
-      const modal = dialog(title, `<p class="muted">${esc(message)}</p><div class="form-actions mt-4"><button type="button" class="button secondary" autofocus data-close>Cancel</button><button type="button" class="button danger" data-confirm>${esc(label)}</button></div>`);
+      const modal = openDialog(title, `<p class="muted">${esc(message)}</p><div class="form-actions mt-4"><button type="button" class="button secondary" autofocus data-close>Cancel</button><button type="button" class="button danger" data-confirm>${esc(label)}</button></div>`);
       let confirmed = false;
       $("[data-confirm]", modal).addEventListener("click", () => { confirmed = true; modal.close(); });
       modal.addEventListener("close", () => resolve(confirmed));
@@ -298,16 +287,8 @@
   }
 
   document.addEventListener("click", async (event) => {
-    const theme = event.target.closest("[data-theme-toggle]");
     const nav = event.target.closest("[data-nav-toggle]");
     const collapse = event.target.closest("[data-workspace-collapse]");
-    if (theme) {
-      const mode = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-      document.documentElement.dataset.theme = mode;
-      try { localStorage.setItem("gympulse-theme", mode); } catch {}
-      paintThemeButtons();
-      document.dispatchEvent(new Event("gympulse:theme"));
-    }
     if (nav) toggleNav(nav, nav.getAttribute("aria-expanded") !== "true");
     if (event.target.closest(".site-nav a") && $(".site-nav.open")) toggleNav($("[data-nav-toggle]"), false);
     if (event.target.closest("[data-workspace-menu],.sidebar-backdrop")) toggleWorkspace(!document.body.classList.contains("menu-open"));
@@ -353,16 +334,15 @@
     }
   });
 
-  function errorPanel(host, error) {
+  function errorPanel(host, error, retry = () => location.reload()) {
     host.innerHTML = empty("Unable to load this page", error.message, "circle-help") +
       '<button class="button secondary mt-3" type="button" data-reload>Try again</button>';
-    $("[data-reload]", host).addEventListener("click", () => location.reload());
+    $("[data-reload]", host).addEventListener("click", retry);
   }
 
   header();
   footer();
   setIcons();
-  paintThemeButtons();
-  window.Gym = { $, all, esc, icon, reduced, money, date, time, dateKey, api, session, home, nextPath, loginUrl, protect, workspace,
-    toast, busy, feedback, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, paymentTable, attendanceTable, errorPanel };
+  window.Gym = { $, all, esc, icon, reduced, money, date, time, dateKey, api, session, home, nextPath, loginUrl, workspace, toggleWorkspace, initials, ownerSections, memberSections, pages: {},
+    toast, busy, feedback, validatePassword, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, paymentTable, attendanceTable, errorPanel };
 })();

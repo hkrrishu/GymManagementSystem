@@ -18,3 +18,11 @@
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+@keyframes workspace-section-in {
+  from { opacity: .72; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-section-enter { animation: workspace-section-in 200ms var(--ease); }
+}

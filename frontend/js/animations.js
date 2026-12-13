@@ -69,16 +69,19 @@
   window.GymMotion = {
     cards(root) {
       if (reduced.matches) return;
-      gsap.from(all(".panel,.catalog-card", root), { y: 9, opacity: .5, duration: .3, stagger: .025, clearProps: "transform,opacity" });
-      for (const element of all("[data-count]", root)) {
-        const counter = { value: 0 };
-        gsap.to(counter, { value: Number(element.dataset.count), duration: .58, onUpdate() {
-          const value = Math.round(counter.value);
-          element.textContent = element.dataset.money ? Gym.money(value) : value.toLocaleString("en-IN");
-        } });
-      }
-      const bar = $(".membership-hero .progress>span", root);
-      if (bar) gsap.from(bar, { scaleX: 0, duration: .7, ease: "power2.out", clearProps: "transform" });
+      const context = gsap.context(() => {
+        if (!root.closest(".workspace-main")) gsap.from(all(".panel,.catalog-card", root), { y: 9, opacity: .5, duration: .3, stagger: .025, clearProps: "transform,opacity" });
+        for (const element of all("[data-count]", root)) {
+          const counter = { value: 0 };
+          gsap.to(counter, { value: Number(element.dataset.count), duration: .58, onUpdate() {
+            const value = Math.round(counter.value);
+            element.textContent = element.dataset.money ? Gym.money(value) : value.toLocaleString("en-IN");
+          } });
+        }
+        const bar = $(".membership-hero .progress>span", root);
+        if (bar) gsap.from(bar, { scaleX: 0, duration: .7, ease: "power2.out", clearProps: "transform" });
+      }, root);
+      return () => context.revert();
     },
   };
 })();

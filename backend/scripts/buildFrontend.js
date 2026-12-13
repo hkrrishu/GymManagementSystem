@@ -27,7 +27,7 @@ for (const [file, target] of [["gsap/README.md", "gsap-README.md"], ["chart.js/L
   fs.copyFileSync(path.join(root, "node_modules", file), path.join(vendors, target));
 }
 
-const icons = "activity arrow-down arrow-left arrow-right arrow-up-right badge-check bell calendar calendar-check calendar-days chart-column chart-no-axes-combined check check-circle chevron-down chevron-left chevron-right circle-help clock credit-card dumbbell ellipsis eye eye-off layout-dashboard log-in log-out mail menu moon panel-left plus qr-code scan-line search settings shield-check sun ticket user user-round users wallet x".split(" ");
+const icons = "activity arrow-down arrow-left arrow-right arrow-up-right badge-check bell calendar calendar-check calendar-days chart-column chart-no-axes-combined check check-circle chevron-down chevron-left chevron-right circle-help clock credit-card dumbbell ellipsis eye eye-off layout-dashboard log-in log-out mail menu panel-left plus qr-code scan-line search settings shield-check ticket user user-round users wallet x".split(" ");
 const sprite = icons.map((name) => {
   const icon = fs.readFileSync(path.join(root, "node_modules/lucide-static/icons", name + ".svg"), "utf8");
   const art = icon.slice(icon.indexOf("<svg")).replace(/<svg[\s\S]*?>/, "").replace("</svg>", "");
