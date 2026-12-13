@@ -1,0 +1,17 @@
+{
+  "name": "gympulse",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "engines": { "node": "22.x" },
+  "workspaces": ["backend"],
+  "scripts": {
+    "build": "npm run build -w backend",
+    "start": "node backend/app.js",
+    "dev": "npm run build && node --watch backend/app.js",
+    "test": "npm test -w backend",
+    "admin:create": "npm run admin:create -w backend",
+    "db:indexes": "npm run db:indexes -w backend",
+    "reminders:run": "npm run reminders:run -w backend"
+  }
+}

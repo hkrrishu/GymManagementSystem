@@ -1,0 +1,383 @@
+(() => {
+  const { $, all, api, esc, icon, date, dateKey, time, money, status, table, pagination, empty, pageHead,
+    dialog, confirm, field, feedback, busy, toast, protect, workspace, paymentTable, attendanceTable, errorPanel } = Gym;
+  const main = $("#main");
+  const requested = new URLSearchParams(location.search).get("view");
+  const view = ["members", "plans", "trainers", "attendance", "payments"].includes(requested) ? requested : "overview";
+  const base = "/admin/";
+  const state = { page: 1, q: "", status: "", date: "" };
+  let timezone = "Asia/Kolkata";
+  let charts = [];
+  let listRequest;
+  let items = [];
+  const views = {
+    members: { title: "Members", copy: "Find members and manage their accounts.", action: "Add member", filter: ["active", "inactive"] },
+    plans: { title: "Membership plans", copy: "Manage the plans members can purchase.", action: "Create plan" },
+    trainers: { title: "Trainers", copy: "Manage trainer profiles and review coaching interest.", action: "Add trainer" },
+    attendance: { title: "Attendance", copy: "Review check-ins and manage the gym’s permanent QR code.", action: "Mark attendance" },
+    payments: { title: "Payments", copy: "Review Cashfree transactions and their current status.", filter: ["paid", "pending", "failed", "cancelled"] },
+  };
+
+  function action(name, label, id = "", primary = false, glyph = "") {
+    return `<button type="button" class="button ${primary ? "primary" : "secondary"}" data-action="${name}" data-id="${id}">${glyph ? icon(glyph) : ""}${esc(label)}</button>`;
+  }
+  function activity(rows, render, label) {
+    return rows.length ? '<ul class="activity-list">' + rows.map(render).join("") + "</ul>" : empty(label);
+  }
+  function panel(title, content, extra = "") {
+    return `<section class="panel"><div class="panel-head"><h2>${esc(title)}</h2>${extra}</div>${content}</section>`;
+  }
+  function drawDashboard(data) {
+    const metrics = [
+      ["Registered members", data.totalMembers, "users"], ["Active members", data.activeMembers, "badge-check"],
+      ["Expired memberships", data.expiredMembers, "clock"], ["Today’s check-ins", data.attendanceToday, "scan-line"],
+      ["Successful revenue", data.revenuePaise, "wallet", true],
+    ];
+    const cards = metrics.map(([label, n, symbol, currency]) => `<article class="panel metric">${icon(symbol)}<span>${label}</span>
+      <strong data-count="${n}" ${currency ? 'data-money="true"' : ""}>${currency ? money(n) : n.toLocaleString("en-IN")}</strong></article>`).join("");
+    const chartRows = [
+      { title: "Revenue trend", id: "revenue", items: data.revenueTrend, labels: data.revenueTrend.map((row) => new Intl.DateTimeFormat("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" }).format(new Date(row.label + "-01T00:00:00Z"))), asValue: (value) => money(value), type: "line" },
+      { title: "Attendance trend", id: "trend", items: data.attendanceTrend, labels: data.attendanceTrend.map((row) => dateKey(row.label).split(" ").slice(0, 2).join(" ")), asValue: (value) => value, type: "bar" },
+      { title: "Membership distribution", id: "distribution", items: data.distribution.map((row) => ({ value: row.count })), labels: data.distribution.map((row) => row.label), asValue: (value) => value, type: "doughnut" },
+    ];
+
+    function chartPanel(chart) {
+      if (!chart.items.some((item) => item.value)) return panel(chart.title, empty("No activity yet", "This chart will show data as it is recorded."));
+      return panel(chart.title, `<div class="chart-wrap"><canvas id="chart-${chart.id}" role="img" aria-label="${chart.title}"></canvas></div>
+        <details class="mt-3 muted"><summary>View chart data</summary>
+        ${table(["Period or plan", "Total"], chart.items.map((item, index) => [esc(chart.labels[index]), esc(chart.asValue(item.value))]))}</details>`);
+    }
+    const memberList = activity(data.recentMembers, (row) => `<li><span class="avatar">${icon("user-round")}</span>
+      <div><strong>${esc(row.name)}</strong><small>${esc(row.email)}</small></div><time>${date(row.createdAt, timezone)}</time></li>`, "No registrations yet");
+    const checkIns = activity(data.recentCheckIns, (row) => `<li><span class="avatar">${icon("scan-line")}</span>
+      <div><strong>${esc(row.userId?.name || "Member")}</strong><small>${dateKey(row.attendanceDate)}</small></div><time>${time(row.checkedInAt, timezone)}</time></li>`, "No check-ins yet");
+    main.innerHTML = pageHead("Gym overview", dateKey(data.today) + " · " + timezone) + `<div class="stack"><div class="metrics">${cards}</div>
+      <div class="columns">${chartPanel(chartRows[0])}${chartPanel(chartRows[1])}</div>
+      <div class="columns">${chartPanel(chartRows[2])}${panel("Recent registrations", memberList)}</div>
+      ${panel("Recent check-ins", checkIns)}${panel("Recent payments", paymentTable(data.recentPayments, true, timezone))}</div>`;
+    function paintCharts() {
+      if (!window.Chart) return;
+      for (const chart of charts) chart.destroy();
+      charts = [];
+      const styles = getComputedStyle(document.documentElement);
+      const accent = styles.getPropertyValue("--accent").trim();
+      const green = styles.getPropertyValue("--accent-bg").trim();
+      const grid = styles.getPropertyValue("--line").trim();
+      const muted = styles.getPropertyValue("--muted").trim();
+      const colors = [accent, "#769cab", "#a58cb8", "#b99a67", "#649680", "#849b63"];
+      for (const chart of chartRows) {
+        const canvas = $("#chart-" + chart.id);
+        if (!canvas) continue;
+        const ring = chart.type === "doughnut";
+        const revenue = chart.id === "revenue";
+        charts.push(new Chart(canvas, {
+          type: chart.type,
+          data: { labels: chart.labels, datasets: [{
+            data: chart.items.map((row) => revenue ? row.value / 100 : row.value), borderColor: ring ? grid : accent,
+            backgroundColor: ring ? chart.items.map((_, index) => colors[index % colors.length]) : chart.type === "line" ? green : accent,
+            borderWidth: ring ? 2 : 1.5, borderRadius: 5, tension: .32, fill: chart.type === "line", pointRadius: 2,
+          }] },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            animation: Gym.reduced.matches ? false : { duration: 600 },
+            scales: ring ? {} : { x: { ticks: { color: muted }, grid: { display: false } },
+              y: { beginAtZero: true, ticks: { color: muted, precision: 0 }, grid: { color: grid } } },
+            plugins: {
+              legend: { display: ring, position: "bottom", labels: { color: muted, boxWidth: 11 } },
+              tooltip: { callbacks: { label: (point) => revenue ? money(point.raw * 100) : String(point.raw) } },
+            },
+          },
+        }));
+      }
+    }
+    paintCharts();
+    document.addEventListener("gympulse:theme", paintCharts);
+    window.GymMotion?.cards(main);
+  }
+
+  function filters() {
+    const config = views[view];
+    const search = ["members", "attendance", "payments"].includes(view)
+      ? `<label>${icon("search")}<input aria-label="Search ${config.title.toLowerCase()}" name="q" type="search" placeholder="${view === "payments" ? "Search member or transaction" : "Search name or email"}" maxlength="80"></label>` : "";
+    const statusFilter = config.filter ? '<label><span class="sr-only">Filter by status</span><select name="status"><option value="">All statuses</option>' +
+      config.filter.map((value) => '<option value="' + value + '">' + ({ active: "Active accounts", inactive: "Deactivated accounts", paid: "Paid", pending: "Pending", failed: "Failed", cancelled: "Cancelled" })[value] + "</option>").join("") + "</select></label>" : "";
+    const dateFilter = view === "attendance" ? '<label><span class="sr-only">Filter by date</span><input type="date" name="date"></label><button type="button" class="button secondary" data-action="today">Today</button><button type="button" class="button secondary" data-action="all-dates">All dates</button>' : "";
+    if (!search && !statusFilter && !dateFilter) return "";
+    return '<form class="toolbar" id="filters">' + search + statusFilter + dateFilter + '<button type="submit" class="button secondary">Apply filters</button></form>';
+  }
+
+  function rowsFor(data) {
+    if (view === "payments") return paymentTable(data.items, true, timezone);
+    if (view === "members") return table(["Member", "Email", "Account", "Membership", "Actions"], data.items.map((row) => [
+      "<strong>" + esc(row.name) + "</strong>", esc(row.email), status(row.active ? "active" : "inactive"),
+      (row.membership ? esc(row.membership.planName) + " " : "") + status(row.membershipStatus),
+      '<div class="table-actions">' + action("member", "View", row._id) + action("edit", "Edit", row._id) +
+      (row.active ? action("deactivate", "Deactivate", row._id) : action("reactivate", "Reactivate", row._id)) + "</div>",
+    ]), "No members match these filters");
+    if (view === "plans") return table(["Plan", "Price", "Duration", "Status", "Actions"], data.items.map((row) => [
+      "<strong>" + esc(row.name) + "</strong>", money(row.pricePaise), row.durationDays + " days", status(row.active ? "active" : "inactive"),
+      '<div class="table-actions">' + action("edit", "Edit", row._id) + action("associated", "Members", row._id) + "</div>",
+    ]), "No membership plans yet");
+    if (view === "trainers") return table(["Trainer", "Specialization", "Charge", "Status", "Actions"], data.items.map((row) => [
+      "<strong>" + esc(row.name) + "</strong>", esc(row.specialization), money(row.pricePaise), status(row.active ? "active" : "inactive"),
+      '<div class="table-actions">' + action("edit", "Edit", row._id) + action("associated", "Members", row._id) + "</div>",
+    ]), "No trainers yet");
+    return table(["Member", "Visit date", "Check-in", "Recorded by", "Actions"], data.items.map((row) => [
+      "<strong>" + esc(row.userId?.name || "Member") + "</strong>", dateKey(row.attendanceDate), time(row.checkedInAt, timezone),
+      row.source === "admin" ? "Owner" : "Member",
+      '<div class="table-actions">' + action("edit", "Correct", row._id) + action("remove", "Remove", row._id) + "</div>",
+    ]), "No check-ins match these filters");
+  }
+
+  async function loadList(page = state.page) {
+    const host = $("#admin-list");
+    listRequest?.abort();
+    listRequest = new AbortController();
+    const { signal } = listRequest;
+    state.page = page;
+    const query = new URLSearchParams({ page });
+    if (state.q) query.set("q", state.q);
+    if (state.status) query.set("status", state.status);
+    if (state.date) query.set("date", state.date);
+    host.setAttribute("aria-busy", "true");
+    try {
+      const data = await api(base + view + "?" + query, { signal });
+      if (signal.aborted) return;
+      if (data.page > 1 && data.items.length === 0) return loadList(data.page - 1);
+      items = data.items;
+      if (data.timezone) timezone = data.timezone;
+      if (data.today && !state.date) {
+        state.date = data.today;
+        $("#filters [name=date]").value = data.today;
+      }
+      if (data.today) $("#attendance-filter").textContent = (state.date === "all" ? "All dates" : dateKey(state.date)) + " · " + timezone;
+      host.innerHTML = rowsFor(data) + pagination(data, "page");
+    } catch (error) {
+      if (!signal.aborted) host.innerHTML = empty("Unable to load records", error.message) + action("retry", "Retry");
+    } finally { if (!signal.aborted) host.removeAttribute("aria-busy"); }
+  }
+
+  function localInput(dateValue = new Date()) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+    }).formatToParts(dateValue).map(({ type, value }) => [type, value]));
+    return parts.year + "-" + parts.month + "-" + parts.day + "T" + parts.hour + ":" + parts.minute + ":" + parts.second;
+  }
+
+  function localToIso(value) {
+    const complete = value.length === 16 ? value + ":00" : value;
+    const target = Date.parse(complete + "Z");
+    let result = target;
+    for (let i = 0; i < 3; i++) {
+      const local = Date.parse(localInput(new Date(result)) + "Z");
+      if (local === target) return new Date(result).toISOString();
+      result += target - local;
+    }
+    throw new Error("This time is unavailable in " + timezone + ". Choose a different check-in time.");
+  }
+
+  function formFields(row) {
+    if (view === "members") return field("name", "Full name", row?.name, "text", { required: "", maxlength: 80 }) +
+      field("email", "Email", row?.email, "email", { required: "", maxlength: 254 }) +
+      field("phone", "Indian mobile number", row?.phone, "tel", { required: "", maxlength: 16 }) +
+      (row ? "" : field("password", "Initial password", "", "password", { required: "", minlength: 8, maxlength: 72, autocomplete: "new-password" }));
+    if (view === "attendance") return `<label class="field"><span>Find a member</span><input type="search" data-member-search maxlength="80" placeholder="Type a name or email" autocomplete="off"></label>
+      <label class="field"><span>Member</span><select name="userId" required><option value="">Select a member</option>
+      ${row?.userId ? '<option value="' + row.userId._id + '" selected>' + esc(row.userId.name) + "</option>" : ""}</select></label>
+      ${field("checkedInAt", "Check-in time (" + timezone + ")", localInput(row ? new Date(row.checkedInAt) : new Date()), "datetime-local", { required: "", step: 1 })}`;
+    const price = field("price", view === "plans" ? "Price (₹)" : "Personal training charge (₹)",
+      row ? row.pricePaise / 100 : "", "number", { required: "", min: 1, max: 1000000, step: "0.01" });
+    const details = view === "plans" ? field("description", "Description", row?.description, "textarea", { required: "", maxlength: 500 }) +
+      '<div class="field-row">' + price + field("durationDays", "Duration (days)", row?.durationDays, "number", { required: "", min: 1, max: 3650 }) + "</div>" :
+      field("specialization", "Specialization", row?.specialization, "text", { required: "", maxlength: 120 }) +
+      field("bio", "Bio", row?.bio, "textarea", { required: "", maxlength: 650 }) +
+      '<div class="field-row">' + price + field("imageUrl", "Profile image URL (optional)", row?.imageUrl, "url", { maxlength: 1024 }) + "</div>";
+    return field("name", view === "plans" ? "Plan name" : "Trainer name", row?.name, "text", { required: "", maxlength: 80 }) +
+      details + '<label class="check-field"><input type="checkbox" name="active" ' + (row?.active === false ? "" : "checked") + "> Active and visible to members</label>";
+  }
+
+  function memberSearch(form, row) {
+    const input = $("[data-member-search]", form);
+    const select = $("[name=userId]", form);
+    let request;
+    let timer;
+    async function search() {
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      try {
+        const data = await api(base + "members?limit=30&q=" + encodeURIComponent(input.value), { signal });
+        if (signal.aborted) return;
+        const selected = select.selectedOptions[0];
+        const people = new Map(data.items.map((item) => [item._id, item.name + " · " + item.email]));
+        if (selected?.value && !people.has(selected.value)) people.set(selected.value, selected.textContent);
+        select.innerHTML = '<option value="">Select a member</option>' + Array.from(people, ([id, label]) =>
+          '<option value="' + id + '">' + esc(label) + "</option>").join("");
+        select.value = selected?.value || row?.userId?._id || "";
+      } catch (error) { if (!signal.aborted) feedback(form, error.message); }
+    }
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 230); });
+    form.closest("dialog").addEventListener("close", () => { clearTimeout(timer); request?.abort(); });
+    search();
+  }
+
+  function edit(row) {
+    const singular = { members: "member", plans: "plan", trainers: "trainer", attendance: "attendance record" }[view];
+    const modal = dialog(row ? "Edit " + singular : views[view].action,
+      `<form class="stack">${formFields(row)}<div class="form-feedback" data-feedback role="alert" hidden></div>
+      <div class="form-actions"><button type="button" class="button secondary" data-close>Cancel</button><button type="submit" class="button primary">Save ${icon("check")}</button></div></form>`);
+    const form = $("form", modal);
+    if (view === "attendance") memberSearch(form, row);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      feedback(form);
+      const values = Object.fromEntries(new FormData(form));
+      try {
+        if (view === "attendance") values.checkedInAt = localToIso(values.checkedInAt);
+        if (view === "plans" || view === "trainers") {
+          values.active = form.elements.active.checked;
+          if (row?.active && !values.active && !await confirm("Deactivate " + singular + "?", "Members will no longer see this listing. Purchase and member history stays available.", "Deactivate")) return;
+          values.pricePaise = Math.round(Number(values.price) * 100);
+          delete values.price;
+          if (view === "plans") values.durationDays = Number(values.durationDays);
+        }
+        await busy(event.submitter, () => api(base + view + (row ? "/" + row._id : ""), { method: row ? "PUT" : "POST", body: values }));
+        modal.close();
+        toast(row ? "Changes saved" : singular[0].toUpperCase() + singular.slice(1) + " added");
+        await loadList();
+      } catch (error) { feedback(form, error.message); }
+    });
+  }
+
+  function memberDetail(row) {
+    const modal = dialog(row.name, '<div class="skeleton"></div>', "drawer");
+    const pages = { attendancePage: 1, paymentPage: 1, trainingPage: 1 };
+    async function load() {
+      let host = $("[data-member-detail]", modal);
+      if (!host) {
+        $(".skeleton", modal).outerHTML = '<div class="stack" data-member-detail><div class="skeleton"></div></div>';
+        host = $("[data-member-detail]", modal);
+      }
+      host.setAttribute("aria-busy", "true");
+      try {
+        const data = await api(base + "members/" + row._id + "?" + new URLSearchParams(pages));
+        const m = data.membership;
+        const account = `<dl class="detail-grid"><div><dt>Email</dt><dd>${esc(data.user.email)}</dd></div>
+          <div><dt>Phone</dt><dd>${esc(data.user.phone)}</dd></div><div><dt>Account</dt><dd>${status(data.user.active ? "active" : "inactive")}</dd></div></dl>`;
+        const membership = m ? `<strong>${esc(m.planName)}</strong> ${status(data.membershipStatus)}
+          <dl class="detail-grid"><div><dt>Starts</dt><dd>${date(m.startsAt, timezone)}</dd></div><div><dt>Expires</dt><dd>${date(m.expiresAt, timezone)}</dd></div>
+          <div><dt>Amount</dt><dd>${money(m.pricePaise)}</dd></div></dl>` : empty("No membership purchased");
+        const training = table(["Trainer", "Charge", "Status"], data.trainingHistory.items.map((t) => [esc(t.trainerName), money(t.pricePaise), status(t.status)]), "No personal training activity");
+        host.innerHTML = panel("Profile", account) + panel("Membership", membership) +
+          panel("Attendance history", attendanceTable(data.attendance.items, timezone) + pagination(data.attendance, "attendancePage")) +
+          panel("Payment history", paymentTable(data.paymentHistory.items, false, timezone, false) + pagination(data.paymentHistory, "paymentPage")) +
+          panel("Personal training", training + pagination(data.trainingHistory, "trainingPage"));
+      } catch (error) { host.innerHTML = empty("Member details unavailable", error.message); }
+      finally { host.removeAttribute("aria-busy"); }
+    }
+    modal.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-number]");
+      if (!button) return;
+      pages[button.dataset.action] = Number(button.dataset.number);
+      load();
+    });
+    load();
+  }
+
+  function associated(row) {
+    const modal = dialog(row.name + " · Members", '<div data-associated><div class="skeleton"></div></div>', "wide");
+    const host = $("[data-associated]", modal);
+    async function load(page) {
+      try {
+        const data = await api(base + view + "/" + row._id + "/members?page=" + page);
+        host.innerHTML = table(["Member", "Email", "Status", view === "plans" ? "Expires" : "Requested"], data.items.map((item) => [
+          esc(item.userId?.name || "Member"), esc(item.userId?.email || ""), status(item.status),
+          date(view === "plans" ? item.expiresAt : item.createdAt, timezone),
+        ]), "No associated members yet") + pagination(data, "association-page");
+      } catch (error) { host.innerHTML = empty("Unable to load associated members", error.message); }
+    }
+    modal.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-action=association-page]");
+      if (button) load(Number(button.dataset.number));
+    });
+    load(1);
+  }
+
+  async function qrDialog() {
+    const data = await api(base + "attendance/qr");
+    if (!/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(data.qr)) throw new Error("QR code image is unavailable");
+    const modal = dialog("Permanent attendance QR", `<div class="qr-plate"><img src="${data.qr}" alt="Scan to open GymPulse attendance"><strong>GymPulse attendance</strong></div>
+      <p class="qr-url muted">${esc(data.url)}</p>
+      <div class="qr-actions"><a class="button primary" download="gympulse-attendance.png" href="${data.qr}">Download QR</a>
+      <button type="button" class="button secondary" data-print>Print QR</button></div>`);
+    $("[data-print]", modal).addEventListener("click", () => window.print());
+  }
+
+  async function listAction(event) {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+    const operation = button.dataset.action;
+    const row = items.find((item) => item._id === button.dataset.id);
+    try {
+      if (operation === "add" || (operation === "edit" && row)) edit(row);
+      if (operation === "member" && row) memberDetail(row);
+      if (operation === "associated" && row) associated(row);
+      if (operation === "qr") await busy(button, qrDialog);
+      if (operation === "page") await loadList(Number(button.dataset.number));
+      if (operation === "retry") await loadList();
+      if (operation === "today" || operation === "all-dates") {
+        state.date = operation === "today" ? "" : "all";
+        $("#filters [name=date]").value = "";
+        await loadList(1);
+      }
+      if (operation === "deactivate" && row && await confirm("Deactivate " + row.name + "?", "The member will lose account access. Attendance and payment history will remain available.", "Deactivate")) {
+        await busy(button, () => api(base + "members/" + row._id, { method: "DELETE" }));
+        toast("Member deactivated");
+        await loadList();
+      }
+      if (operation === "reactivate" && row) {
+        await busy(button, () => api(base + "members/" + row._id, { method: "PUT",
+          body: { name: row.name, email: row.email, phone: row.phone, active: true } }));
+        toast("Member reactivated");
+        await loadList();
+      }
+      if (operation === "remove" && row && await confirm("Remove this check-in?", "This deletes the attendance entry for " + dateKey(row.attendanceDate) + ".", "Remove check-in")) {
+        await busy(button, () => api(base + "attendance/" + row._id, { method: "DELETE" }));
+        toast("Attendance removed");
+        await loadList();
+      }
+    } catch (error) { toast(error.message, "error"); }
+  }
+
+  async function init() {
+    try {
+      const user = await protect("admin");
+      if (!user) return;
+      workspace(user, view);
+      if (view === "overview") {
+        const dashboard = await api(base + "dashboard");
+        timezone = dashboard.timezone;
+        drawDashboard(dashboard);
+        return;
+      }
+      ({ timezone } = await api(base + "settings"));
+      const config = views[view];
+      const actions = (config.action ? action("add", config.action, "", true, "plus") : "") +
+        (view === "attendance" ? action("qr", "Attendance QR", "", false, "qr-code") : "");
+      main.innerHTML = pageHead(config.title, config.copy, '<div class="flex flex-wrap gap-2">' + actions + "</div>") +
+        '<section class="panel">' + filters() + (view === "attendance" ? '<p id="attendance-filter" class="muted mb-2"></p>' : "") +
+        '<div id="admin-list" aria-live="polite"><div class="skeleton"></div></div></section>';
+      $("#filters")?.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const query = Object.fromEntries(new FormData(event.currentTarget));
+        state.q = query.q || "";
+        state.status = query.status || "";
+        if (view === "attendance") state.date = query.date || "all";
+        loadList(1);
+      });
+      main.addEventListener("click", listAction);
+      await loadList(1);
+    } catch (error) { errorPanel(main, error); }
+  }
+  init();
+})();

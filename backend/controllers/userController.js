@@ -1,0 +1,92 @@
+const bcrypt = require("bcrypt");
+const { User, Membership, Attendance, Payment, PersonalTraining } = require("../models");
+const { startSession, clearSession } = require("../middleware/auth");
+const { notify } = require("../services/emailService");
+const { timezone, jwtSecret } = require("../utils/config");
+const { dayAt, dayMs, activeAt, membershipStatus } = require("../utils/dates");
+const validate = require("../utils/validation");
+
+function profile(user) {
+  return {
+    _id: user._id, name: user.name, email: user.email, phone: user.phone, role: user.role,
+    active: user.active, createdAt: user.createdAt,
+  };
+}
+
+function fields(body) {
+  return {
+    name: validate.text(body.name, "Name", 80),
+    email: validate.email(body.email),
+    phone: validate.phone(body.phone),
+  };
+}
+
+async function addMember(body, role = "user") {
+  const user = await User.create({
+    ...fields(body),
+    password: await bcrypt.hash(validate.password(body.password), 12),
+    role,
+  });
+  if (role === "user") await notify("welcome", user);
+  return user;
+}
+
+async function memberOverview(user) {
+  const now = new Date();
+  const today = dayAt(now);
+  const [current, last, trainings, attendanceTotal, monthAttendance, payments] = await Promise.all([
+    Membership.findOne({ userId: user._id, ...activeAt(now) }).sort({ expiresAt: -1 }).lean(),
+    Membership.findOne({ userId: user._id }).sort({ expiresAt: -1 }).lean(),
+    PersonalTraining.find({ userId: user._id }).populate("trainerId", "name specialization imageUrl active").sort({ createdAt: -1 }).limit(10).lean(),
+    Attendance.countDocuments({ userId: user._id }),
+    Attendance.countDocuments({ userId: user._id, attendanceDate: { $gte: today.slice(0, 7) + "-01", $lte: today } }),
+    Payment.find({ userId: user._id }).sort({ createdAt: -1 }).limit(5).lean(),
+  ]);
+  const membership = current || last;
+  return {
+    user: profile(user), membership, trainings, attendanceTotal, monthAttendance, payments, today, timezone,
+    membershipStatus: membershipStatus(membership, now),
+    remainingDays: membership ? Math.max(0, Math.ceil((+membership.expiresAt - +now) / dayMs)) : 0,
+  };
+}
+
+exports.signup = async (req, res) => {
+  jwtSecret();
+  const user = await addMember(req.body);
+  startSession(res, user);
+  res.status(201).json({ user: profile(user) });
+};
+
+exports.login = async (req, res) => {
+  const identifier = validate.text(req.body.identifier, "Email or mobile number", 254);
+  validate.text(req.body.password, "Password", 72);
+  if (Buffer.byteLength(req.body.password) > 72) validate.fail(401, "Invalid login credentials");
+  const filter = identifier.includes("@") ? { email: validate.email(identifier) } : { phone: validate.phone(identifier) };
+  const users = await User.find(filter).select("+password +sessionVersion").limit(2);
+  if (users.length > 1) validate.fail(400, "Use your email address to sign in");
+  const user = users[0];
+  const hash = user?.password || "$2b$12$EMFck1iLPgXJUy1htWsQwufyJqWjbk7DZVWTvBPIQXyJx4svLQhae";
+  const matches = await bcrypt.compare(req.body.password, hash);
+  if (!matches || !user?.active) validate.fail(401, "Invalid login credentials");
+  startSession(res, user);
+  res.json({ user: profile(user) });
+};
+
+exports.logout = async (req, res) => {
+  await User.updateOne({ _id: req.user._id, sessionVersion: req.user.sessionVersion }, { $inc: { sessionVersion: 1 } });
+  clearSession(res);
+  res.json({ success: true });
+};
+
+exports.getProfile = (req, res) => res.json({ user: profile(req.user) });
+exports.updateProfile = async (req, res) => {
+  const user = await User.findByIdAndUpdate(req.user._id, fields(req.body), { runValidators: true, returnDocument: "after" });
+  res.json({ user: profile(user) });
+};
+exports.dashboard = async (req, res) => res.json(await memberOverview(req.user));
+exports.paymentHistory = async (req, res) =>
+  res.json(await validate.paginated(Payment, { userId: req.user._id }, req.query, { createdAt: -1, _id: -1 }));
+exports.addMember = addMember;
+exports.fields = fields;
+exports.profile = profile;
+exports.memberOverview = memberOverview;

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Manage memberships, payments and QR attendance in one connected gym workspace.">
+  <meta name="theme-color" content="#0b100d">
+  <title>GymPulse | Train. Track. Transform.</title>
+  <link rel="icon" href="/assets/logo.svg"><script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/utilities.css"><link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/animations.css">
+  <script defer src="/assets/vendor/gsap.min.js"></script><script defer src="/assets/vendor/ScrollTrigger.min.js"></script><script defer src="/assets/vendor/lenis.min.js"></script>
+  <script defer src="/js/app.js"></script><script defer src="/js/animations.js"></script><script defer src="/js/index.js"></script>
+</head>
+<body class="marketing" data-page="landing">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header" data-header></header>
+  <main id="main">
+    <section class="hero">
+      <div class="hero-grid" aria-hidden="true"></div>
+      <div class="shell hero-layout">
+        <div class="hero-copy">
+          <div class="eyebrow hero-in"><span class="eyebrow-line"></span> TRAIN. TRACK. TRANSFORM.</div>
+          <h1><span class="hero-mask"><span class="hero-line">Run a</span></span><span class="hero-mask"><span class="hero-line accent">stronger gym.</span></span></h1>
+          <p class="hero-description hero-in">One workspace for memberships, QR check-ins, and payments. A simpler way to run your gym and a better way for members to stay consistent.</p>
+          <div class="hero-actions hero-in">
+            <a class="button primary" data-magnetic href="/signup.html">Create member account <i data-icon="arrow-up-right"></i></a>
+            <a class="button secondary" href="#features">Explore features <i data-icon="arrow-down"></i></a>
+          </div>
+        </div>
+        <figure class="preview-area hero-in" aria-labelledby="preview-title">
+          <div class="preview-stage" data-tilt>
+            <article class="preview-window">
+              <header class="preview-header">
+                <div class="preview-brand"><img src="/assets/logo.svg" alt=""> GymPulse</div>
+                <span class="preview-divider"></span><span class="preview-crumb">Owner workspace</span>
+                <span id="preview-title" class="demo-label"><span></span> Product demo</span>
+              </header>
+              <div class="preview-body">
+                <aside class="preview-sidebar" aria-hidden="true">
+                  <span class="preview-side-active"><i data-icon="layout-dashboard"></i></span>
+                  <span><i data-icon="users"></i></span><span><i data-icon="calendar-days"></i></span>
+                  <span><i data-icon="wallet"></i></span><span><i data-icon="settings"></i></span>
+                </aside>
+                <div class="preview-main">
+                  <div class="preview-title"><div><small>OWNER OVERVIEW</small><h2>Gym overview</h2></div><span class="mini-range"><i data-icon="calendar"></i> This week</span></div>
+                  <div class="preview-stats">
+                    <div><span><i data-icon="users"></i> Active members</span><strong data-demo-count="128">128</strong></div>
+                    <div><span><i data-icon="scan-line"></i> Check-ins</span><strong data-demo-count="46">46</strong></div>
+                    <div><span><i data-icon="wallet"></i> Revenue</span><strong data-demo-count="48500" data-prefix="₹">₹48,500</strong></div>
+                  </div>
+                  <div class="preview-chart">
+                    <div class="preview-chart-head"><div><h3>Activity overview</h3><p id="demo-chart-caption">Membership revenue over the last 7 days</p></div>
+                      <div class="preview-tabs" role="group" aria-label="Activity metric"><button type="button" data-demo-tab="revenue" aria-pressed="true">Revenue</button><button type="button" data-demo-tab="attendance" aria-pressed="false">Attendance</button></div>
+                    </div>
+                    <div class="chart-illustration">
+                      <div class="chart-scale" id="demo-scale" aria-hidden="true"><span>₹60k</span><span>₹40k</span><span>₹20k</span></div>
+                      <div class="chart-plot" aria-hidden="true">
+                        <svg viewBox="0 0 430 100" preserveAspectRatio="none">
+                          <defs><linearGradient id="revenue-fill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#6de5aa" stop-opacity=".31"/><stop offset="1" stop-color="#6de5aa" stop-opacity="0"/></linearGradient></defs>
+                          <path class="graph-grid" d="M0 8h430M0 51h430M0 94h430"/>
+                          <path id="demo-fill" fill="url(#revenue-fill)" d="M0 82C24 79 46 65 72 66S116 74 144 68S190 39 215 44S264 57 287 51S333 25 358 29S404 26 430 12L430 100H0Z"/>
+                          <path class="graph-line" id="demo-line" pathLength="1" d="M0 82C24 79 46 65 72 66S116 74 144 68S190 39 215 44S264 57 287 51S333 25 358 29S404 26 430 12"/>
+                        </svg>
+                        <div class="chart-days"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="preview-activity"><h3>Recent activity</h3><div><span class="mini-avatar">AM</span><span><b>Alex Morgan</b><small>Membership activated</small></span><span class="mini-status">Active</span></div><div><span class="mini-avatar lavender">JS</span><span><b>Jamie Shah</b><small>QR check-in</small></span><time>08:42</time></div></div>
+                </div>
+              </div>
+            </article>
+            <div class="preview-float"><span class="float-icon"><i data-icon="scan-line"></i></span><span><b>Check-in recorded</b><small>Attendance synced</small></span><i class="float-check" data-icon="check"></i></div>
+          </div>
+        </figure>
+      </div>
+      <div class="shell hero-foot"><span><i data-icon="layout-dashboard"></i> Owner workspace</span><span><i data-icon="user-round"></i> Member portal</span><span><i data-icon="qr-code"></i> QR attendance</span></div>
+    </section>
+
+    <section class="shell section-space" id="features">
+      <header class="section-heading" data-reveal><div><div class="eyebrow"><span class="eyebrow-line"></span> THE PLATFORM</div><h2>Every detail in view.</h2></div><p>Give owners a clear view of the gym and members a simple way to make every visit count.</p></header>
+      <div class="bento">
+        <article class="feature feature-members" data-reveal>
+          <div class="feature-copy"><span class="feature-icon"><i data-icon="users"></i></span><h3>Member directory</h3><p>Find any member and see their plan, attendance, and payment history in one place.</p></div>
+          <div class="feature-art directory-demo" aria-label="Illustrative member directory"><div><span class="mini-avatar">AM</span><b>Alex Morgan</b><span class="mini-status">Active</span></div><div><span class="mini-avatar lavender">JS</span><b>Jamie Shah</b><span class="mini-status warn">Expiring</span></div><div><span class="mini-avatar">NP</span><b>Noor Patel</b><span class="mini-status neutral">Expired</span></div></div>
+        </article>
+        <article class="feature feature-calendar" data-reveal>
+          <div class="feature-copy"><span class="feature-icon"><i data-icon="calendar-days"></i></span><h3>Attendance calendar</h3><p>See every visit and tap a date to see when you checked in.</p></div>
+          <div class="feature-art calendar-demo" aria-label="Illustrative week of check-ins"><span class="micro-label">SAMPLE WEEK</span><div><span>M<b>12</b></span><span>T<b class="marked">13</b></span><span>W<b>14</b></span><span>T<b class="marked">15</b></span><span>F<b class="marked">16</b></span><span>S<b>17</b></span><span>S<b>18</b></span></div></div>
+        </article>
+        <article class="feature feature-card" data-reveal>
+          <div class="feature-copy"><span class="feature-icon"><i data-icon="ticket"></i></span><h3>Memberships</h3><p>Set up plans, see expiry dates, and preserve the original terms of every purchase.</p></div>
+          <div class="feature-art plan-demo"><div><span>Membership validity</span><span class="mini-status">Active</span></div><strong>18 days left</strong><span class="progress"><span style="--progress:63%"></span></span></div>
+        </article>
+        <article class="feature feature-card" data-reveal>
+          <div class="feature-copy"><span class="feature-icon"><i data-icon="dumbbell"></i></span><h3>Personal training</h3><p>Browse trainer profiles and register interest in coaching separately from your gym plan.</p></div>
+          <div class="feature-art compact-demo"><span class="float-icon"><i data-icon="user-round"></i></span><div><b>Strength coaching</b><small>Trainer specialization</small></div></div>
+        </article>
+        <article class="feature feature-card" data-reveal>
+          <div class="feature-copy"><span class="feature-icon"><i data-icon="credit-card"></i></span><h3>Verified payments</h3><p>Pay through Cashfree. Your membership activates after GymPulse verifies the transaction.</p></div>
+          <div class="feature-art compact-demo"><span class="float-icon"><i data-icon="badge-check"></i></span><div><b>Payment verified</b><small>Cashfree checkout</small></div></div>
+        </article>
+        <article class="feature feature-card" data-reveal>
+          <div class="feature-copy"><span class="feature-icon"><i data-icon="chart-no-axes-combined"></i></span><h3>Revenue insights</h3><p>Track payment trends and see how active memberships are distributed across plans.</p></div>
+          <div class="feature-art bars-demo" aria-label="Illustrative revenue bars"><span style="--bar:25%"></span><span style="--bar:40%"></span><span style="--bar:35%"></span><span style="--bar:57%"></span><span style="--bar:70%"></span><span style="--bar:56%"></span><span style="--bar:94%"></span></div>
+        </article>
+        <article class="feature feature-card" data-reveal>
+          <div class="feature-copy"><span class="feature-icon"><i data-icon="mail"></i></span><h3>Email updates</h3><p>Receive payment confirmations, membership details, and reminders before expiry.</p></div>
+          <div class="feature-art compact-demo"><span class="float-icon"><i data-icon="bell"></i></span><div><b>Membership ending soon</b><small>Expiry reminder</small></div></div>
+        </article>
+        <article class="feature feature-card" data-reveal>
+          <div class="feature-copy"><span class="feature-icon"><i data-icon="qr-code"></i></span><h3>QR check-in</h3><p>Scan the gym’s printed QR code with your phone camera to open your check-in page.</p></div>
+          <div class="feature-art compact-demo"><span class="float-icon"><i data-icon="scan-line"></i></span><div><b>Ready to check in</b><small>Active membership required</small></div></div>
+        </article>
+      </div>
+      <p class="demo-note">Feature examples use illustrative data.</p>
+    </section>
+
+    <section class="workflow-section" id="workflow"><div class="shell workflow-layout">
+      <div data-reveal>
+        <div class="eyebrow"><span class="eyebrow-line"></span> FROM FIRST VISIT ONWARD</div>
+        <h2>Show up.<br><span class="accent">Make it count.</span></h2>
+        <ol class="workflow-list">
+          <li><i data-icon="ticket"></i><div><h3>Choose an active membership</h3><p>Pick a plan from your gym and complete payment through Cashfree.</p></div></li>
+          <li><i data-icon="scan-line"></i><div><h3>Scan the entrance QR</h3><p>Use your phone camera, sign in, and mark your attendance.</p></div></li>
+          <li><i data-icon="calendar-check"></i><div><h3>See your visits add up</h3><p>Each check-in appears in your monthly attendance calendar.</p></div></li>
+        </ol>
+      </div>
+      <div class="workflow-art" data-reveal>
+        <div class="phone-demo" aria-label="Product demonstration of the mobile check-in page">
+          <div class="phone-top"><span>GymPulse</span><span class="demo-label"><span></span> Demo</span></div>
+          <div class="phone-content"><span class="success-mark"><i data-icon="check"></i></span><h3>Check-in recorded</h3><p>Today at 08:42</p><div class="phone-days"><span>M</span><span class="marked">T</span><span>W</span><span class="marked">T</span><span class="marked">F</span></div></div>
+          <div class="phone-bottom"><i data-icon="calendar-days"></i> Attendance calendar</div>
+        </div>
+        <a class="button secondary" href="/attendance.html">Open check-in <i data-icon="arrow-up-right"></i></a>
+      </div>
+    </div></section>
+
+    <section class="shell section-space" id="memberships">
+      <header class="section-heading" data-reveal><div><div class="eyebrow"><span class="eyebrow-line"></span> MEMBERSHIPS</div><h2>Find your fit.</h2></div><a class="text-link" href="/membership.html">Browse memberships <i data-icon="arrow-up-right"></i></a></header>
+      <div id="landing-plans" class="catalog-grid" aria-live="polite"><div class="skeleton catalog-skeleton"></div></div>
+    </section>
+    <section class="shell section-space catalog-next" id="trainers">
+      <header class="section-heading" data-reveal><div><div class="eyebrow"><span class="eyebrow-line"></span> PERSONAL TRAINING</div><h2>Meet your coaches.</h2></div><a class="text-link" href="/trainers.html">Browse trainers <i data-icon="arrow-up-right"></i></a></header>
+      <div id="landing-trainers" class="catalog-grid" aria-live="polite"><div class="skeleton catalog-skeleton"></div></div>
+    </section>
+    <section class="shell final-wrap"><div class="final-cta" data-reveal><img src="/assets/logo.svg" alt=""><h2>Ready for your first session?</h2><p>Create your account to explore plans, check in and track your visits.</p><a class="button primary" data-magnetic href="/signup.html">Create member account <i data-icon="arrow-up-right"></i></a></div></section>
+  </main>
+  <footer class="site-footer" data-footer></footer>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+</body>
+</html>

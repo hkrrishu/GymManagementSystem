@@ -1,0 +1,20 @@
+@keyframes appear{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes slide-drawer{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+@keyframes check-in{0%{opacity:0;transform:scale(.72)}70%{opacity:1;transform:scale(1.06)}100%{opacity:1;transform:scale(1)}}
+@keyframes check-draw{from{stroke-dashoffset:28}to{stroke-dashoffset:0}}
+@keyframes shimmer{from{background-position:150% 0}to{background-position:-50% 0}}
+@keyframes graph-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.calendar-grid,.notice,.toast,.auth-form,.site-nav.open{animation:appear .35s var(--ease) both}
+.modal[open]{animation:appear .3s var(--ease) both}
+.modal.drawer[open]{animation:slide-drawer .3s var(--ease) both}
+.success-mark{animation:check-in .55s var(--ease) both}
+.success-mark .icon{stroke-dasharray:28;animation:check-draw .55s .1s var(--ease) both}
+.graph-line.draw{stroke-dasharray:1;animation:graph-draw .9s var(--ease) both}
+.skeleton{background:linear-gradient(100deg,var(--surface) 25%,var(--raised) 45%,var(--surface) 65%);background-size:230% 100%;border:1px solid var(--line);border-radius:13px;animation:shimmer 1.7s linear infinite;min-height:100px}
+.catalog-skeleton{min-height:160px;grid-column:1/-1}
+.loading-panel{min-height:180px}
+.spinner{width:15px;height:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}

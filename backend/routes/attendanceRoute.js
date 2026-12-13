@@ -1,0 +1,11 @@
+const router = require("express").Router();
+const ctrl = require("../controllers/attendanceController");
+const auth = require("../middleware/auth");
+const member = require("../middleware/isMember");
+const rate = require("../middleware/rateLimit");
+router.use(auth, member);
+router.get("/eligibility", ctrl.eligibility);
+router.post("/check-in", rate("attendance", 30, 900), ctrl.checkIn);
+router.get("/month", ctrl.month);
+router.get("/history", ctrl.mine);
+module.exports = router;
