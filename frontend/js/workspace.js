@@ -1,5 +1,5 @@
 (() => {
-  const { $, all, session, home, loginUrl, workspace, pages, ownerSections, memberSections } = Gym;
+  const { $, all, session, home, loginUrl, workspace, initials, pages, ownerSections, memberSections } = Gym;
   const main = $("#main");
   const owner = document.body.dataset.screen === "admin";
   const sections = owner ? ownerSections : memberSections;
@@ -65,8 +65,7 @@
         if (method === "PUT" && path === "/user/profile" && user) {
           Object.assign(user, data.user);
           $(".workspace-top .top-name").textContent = user.name;
-          $(".workspace-top .avatar").textContent = user.name.trim().split(/\s+/)
-            .slice(0, 2).map((word) => Array.from(word)[0]).join("").toUpperCase();
+          $(".workspace-top .avatar").textContent = initials(user.name);
         }
         requestSignal.throwIfAborted();
         return data;

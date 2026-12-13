@@ -1,7 +1,6 @@
 const assert = require("node:assert/strict");
 const { createHmac, randomUUID } = require("node:crypto");
 const { once } = require("node:events");
-const { createServer } = require("node:http");
 const { test } = require("node:test");
 const mongoose = require("mongoose");
 
@@ -21,14 +20,14 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
   process.env.APP_URL = "http://localhost:3999";
   process.env.BREVO_API_KEY = "";
   process.env.CASHFREE_CLIENT_ID = "";
-  const handler = require("../../api");
+  const app = require("../app");
   const connect = require("../utils/dbConnection");
   const { addMember } = require("../controllers/userController");
   const { Attendance, Payment, Membership, PersonalTraining } = require("../models");
   const cashfree = require("../services/cashfreeService");
   const { dayAt } = require("../utils/dates");
 
-  const server = createServer(handler).listen(0, "127.0.0.1");
+  const server = app.listen(0, "127.0.0.1");
   t.after(async () => {
     await new Promise((resolve) => server.close(resolve));
     if (mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
@@ -57,10 +56,23 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
   assert.equal(owner.status, 200);
   let ash, ishan, plan, trainer;
 
+  await t.test("Express serves pages and compiled frontend assets", async () => {
+    const assets = [
+      ["/", /text\/html/], ["/admin.html", /text\/html/], ["/dashboard", /text\/html/],
+      ["/css/utilities.css", /text\/css/], ["/js/workspace.js", /javascript/],
+      ["/assets/icons.svg", /image\/svg/], ["/assets/vendor/chart.min.js", /javascript/],
+    ];
+    for (const [path, type] of assets) {
+      const response = await fetch(host + path);
+      assert.equal(response.status, 200, path);
+      assert.match(response.headers.get("Content-Type"), type, path);
+      assert.ok((await response.text()).length > 0, path);
+    }
+    assert.equal((await fetch(host + "/backend/.env")).status, 404);
+  });
+
   await t.test("auth, roles, rate limit, cookies and private routes", async () => {
     assert.equal((await get("/health")).status, 200);
-    assert.equal((await get("?__gympulse_path=health")).status, 200);
-    assert.equal((await get("?__gympulse_path=admin%2Fdashboard")).status, 401);
     assert.equal((await get("/admin/dashboard")).status, 401);
     assert.equal((await post("/user/login", { identifier: credentials.email, password: "wrong password" })).status, 401);
     ash = await post("/user/signup", { ...regularUser, role: "admin" });
@@ -164,7 +176,7 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     const raw = '{"type":"PAYMENT_SUCCESS_WEBHOOK", "data":{"order":{"order_id":"' + orderId + '","order_amount":1299.00}}}';
     const timestamp = String(Date.now());
     const signature = createHmac("sha256", process.env.CASHFREE_CLIENT_SECRET).update(timestamp + raw).digest("base64");
-    const hook = (body) => fetch(host + "/api?__gympulse_path=payment%2Fwebhook", {
+    const hook = (body) => fetch(host + "/api/payment/webhook", {
       method: "POST", body, headers: {
         "Content-Type": "application/json", "x-webhook-timestamp": timestamp, "x-webhook-signature": signature,
       },

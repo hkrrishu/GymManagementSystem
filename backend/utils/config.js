@@ -12,7 +12,7 @@ module.exports = {
   port,
   appUrl: appUrl.origin,
   timezone,
-  secureCookies: Boolean(process.env.VERCEL || appUrl.protocol === "https:"),
+  secureCookies: appUrl.protocol === "https:",
   jwtSecret() {
     const secret = process.env.JWT_SECRET;
     if (!secret || secret.length < 32 || secret.startsWith("REPLACE_WITH")) {

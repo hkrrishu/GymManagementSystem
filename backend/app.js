@@ -6,7 +6,6 @@ const { fail } = require("./utils/validation");
 
 const app = express();
 app.disable("x-powered-by");
-if (process.env.VERCEL) app.set("trust proxy", 1);
 
 app.use((req, res, next) => {
   res.set({ "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "DENY" });
@@ -29,7 +28,7 @@ api.use((req, res, next) => {
 api.use(express.json({
   limit: "24kb",
   verify(req, res, buffer) {
-    if (req.originalUrl.split("?")[0] === "/api/payment/webhook") req.rawBody = buffer.toString("utf8");
+    if (/^\/payment\/webhook\/?$/i.test(req.path)) req.rawBody = buffer.toString("utf8");
   },
 }));
 api.use((req, res, next) => {
@@ -52,7 +51,6 @@ api.use("/payment", require("./routes/paymentRoute"));
 api.use("/admin", require("./routes/adminRoute"));
 api.use((req, res) => res.status(404).json({ message: "API route not found" }));
 
-app.use(express.static(path.join(__dirname, "../dist")));
 app.use(express.static(path.join(__dirname, "../frontend"), { extensions: ["html"] }));
 app.use((req, res) => res.status(404).type("text").send("Page not found"));
 app.use((error, req, res, next) => {
@@ -72,7 +70,7 @@ app.use((error, req, res, next) => {
 });
 
 if (require.main === module) {
-  if (process.env.ENABLE_REMINDER_CRON === "true" && !process.env.VERCEL) require("./cron/membershipReminder").startReminders();
+  if (process.env.ENABLE_REMINDER_CRON === "true") require("./cron/membershipReminder").startReminders();
   app.listen(config.port, () => console.log("GymPulse listening on port " + config.port));
 }
 module.exports = app;

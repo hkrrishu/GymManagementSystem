@@ -16,7 +16,7 @@
     hour: "numeric", minute: "2-digit", timeZone,
   }).format(new Date(value)) : "—";
   const dateKey = (value) => value ? date(value + "T12:00:00Z", "UTC") : "—";
-  const initials = (name) => esc(name.trim().split(/\s+/).slice(0, 2).map((piece) => Array.from(piece)[0]).join("").toUpperCase());
+  const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((piece) => Array.from(piece)[0]).join("").toUpperCase();
   const brand = () => '<a class="brand" href="/" aria-label="GymPulse home"><img src="/assets/logo.svg" alt=""><span class="brand-text">GymPulse</span></a>';
   async function api(path, options = {}) {
     const { method = "GET", body, signal } = options;
@@ -116,7 +116,7 @@
       <div class="workspace-content"><header class="workspace-top"><div>
         <button type="button" class="icon-button workspace-mobile-open" data-workspace-menu aria-label="Open navigation" aria-expanded="false" aria-controls="workspace-nav">${icon("menu")}</button>
         <button type="button" class="icon-button workspace-collapse" data-workspace-collapse aria-label="Collapse sidebar" aria-expanded="true" aria-controls="workspace-nav">${icon("panel-left")}</button>
-        <span class="crumb"></span></div><div><span class="avatar" aria-hidden="true">${initials(user.name)}</span><span class="top-name">${esc(user.name)}</span></div></header></div></div>`);
+        <span class="crumb"></span></div><div><span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span><span class="top-name">${esc(user.name)}</span></div></header></div></div>`);
     $(".workspace-content").append(main);
     main.className = "workspace-main";
     stopHeader?.();

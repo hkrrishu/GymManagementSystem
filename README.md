@@ -4,7 +4,7 @@
 
 GymPulse is a single-gym management platform. The gym owner manages members, memberships, trainer listings, attendance, and payments. Members can buy a membership through Cashfree, check in with the gym’s permanent QR code, and review their progress in a monthly attendance calendar.
 
-[API reference](docs/API.md) · [Verification and screenshots](docs/VERIFICATION.md)
+[API reference](#api-reference) · [Testing](#testing)
 
 ## Features
 
@@ -18,18 +18,20 @@ GymPulse is a single-gym management platform. The gym owner manages members, mem
 
 ## Run locally
 
-Use Node.js 22 and npm. An Atlas cluster or a local MongoDB replica set supports the membership activation transaction.
+Use Node.js 22 and a MongoDB Atlas cluster or local replica set. Install from the backend directory.
 
 ```sh
-npm ci
-cp backend/.env.example backend/.env
-node -e 'console.log(require("node:crypto").randomBytes(48).toString("hex"))'
-npm run db:indexes
-npm run build
+cd backend
+npm install
+```
+
+If `.env` is missing, copy `.env.example` to `.env`. Set `MONGODB_URI` and generate a random `JWT_SECRET` with `node -e 'console.log(require("node:crypto").randomBytes(48).toString("hex"))'`. Use your local origin for `APP_URL`.
+
+```sh
 npm start
 ```
 
-Before running the database and build commands, set `MONGODB_URI` and the generated `JWT_SECRET` in `backend/.env`. The default local address is `http://localhost:3000`. Use `npm run dev` to rebuild assets once and restart the Node process on source changes. Run `npm run build` after editing frontend files to refresh the compiled assets in `dist/`.
+Open `http://localhost:3000` by default. Express serves the HTML and assets directly from `frontend/`, with JSON endpoints under `/api`. Installation compiles Tailwind and prepares the local browser assets. Run `npm run build` after changing frontend files that use Tailwind utilities. Use `npm run dev` to restart Node on backend source changes. Run all npm commands below from `backend/`.
 
 ### MongoDB Atlas
 
@@ -72,14 +74,6 @@ Use `ENABLE_REMINDER_CRON=true` with a continuously running local Node process. 
 | `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PHONE`, `ADMIN_PASSWORD` | Owner setup command inputs |
 | `GYMPULSE_TEST_MONGODB_URI` | Optional loopback replica set URI for the integration test suite |
 
-## Single-project Vercel setup
-
-When ready to deploy, import the repository as a Vercel project with the repository root selected, choose **Other** as the framework preset and use Node.js 22. Use `npm ci` for installation, `npm run build` for the build, and `dist` for the output directory. `vercel.json` serves the compiled pages and assets statically and routes `/api/*` to the Express function at `api/index.js`. Preview deployments should use their own database and sandbox credentials.
-
-Add the application variables in Vercel Project Settings and set `APP_URL` to the final HTTPS origin before printing the permanent attendance QR. Confirm the Vercel function can reach Atlas using the network access configuration available for the chosen Vercel plan. After a future deployment, check `/api/health`, then open the public catalogue to exercise the database connection, followed by the owner and member workflows.
-
-The Express function uses the unmodified HTTP request stream for JSON body limits and Cashfree signature verification. The build sets `NODEJS_HELPERS=0` so Express handles request parsing. Run expiry reminders manually from a configured environment when hosting on Vercel. [Vercel project configuration](https://vercel.com/docs/project-configuration/vercel-json) · [Vercel rewrites](https://vercel.com/docs/routing/rewrites)
-
 ## Data model
 
 | Collection | Details |
@@ -99,33 +93,27 @@ A user can have many purchases, check-ins and training interests. A plan can hav
 
 ```text
 .
-├── api/
-│   └── index.js                  Vercel Express adapter
 ├── backend/
-│   ├── app.js                    Express entry point
-│   ├── controllers/              User, owner, membership, trainer, attendance and payment handlers
+│   ├── app.js                    Express entry point and static serving
+│   ├── controllers/              API request handlers
 │   ├── cron/                     Expiry reminder job
-│   ├── middleware/               Authentication, role checks and database-backed rate limiting
+│   ├── middleware/               Authentication, role checks and rate limiting
 │   ├── models/                   Mongoose schemas and indexes
-│   ├── routes/                   Express routers
-│   ├── scripts/                  Owner setup, index verification and frontend build
-│   ├── services/                 Cashfree client and Brevo templates
-│   ├── tests/                    Node tests and isolated MongoDB integration suite
-│   ├── utils/                    Configuration, connection, date and input handling
+│   ├── routes/                   Express API routers
+│   ├── scripts/                  Frontend assets, owner setup and index verification
+│   ├── services/                 Cashfree and Brevo integrations
+│   ├── tests/                    Unit tests and isolated MongoDB integration tests
+│   ├── utils/                    Configuration, connection, dates and validation
 │   ├── .env.example
-│   └── package.json
+│   ├── package.json
+│   ├── package-lock.json
+│   └── node_modules/             Created by npm install
 ├── frontend/
-│   ├── assets/                   Original heartbeat brand mark
-│   ├── css/                      Tailwind input, design system and motion styles
-│   ├── js/                       Vanilla JavaScript for the individual pages
-│   ├── index.html                Public landing page
-│   ├── login.html, signup.html
-│   ├── admin.html, dashboard.html
-│   ├── membership.html, trainers.html
-│   ├── attendance.html, profile.html, payment-success.html
-├── docs/                         API reference, verification and screenshots
-├── package.json, package-lock.json
-├── vercel.json
+│   ├── assets/                   Logo, generated Lucide icons and browser libraries
+│   ├── css/                      Tailwind input, generated utilities and custom styles
+│   ├── js/                       Vanilla JavaScript views, navigation and animations
+│   └── *.html                    Public, owner and member entry pages
+├── .gitignore
 └── README.md
 ```
 
@@ -137,9 +125,9 @@ A user can have many purchases, check-ins and training interests. A plan can hav
 | Authentication and configuration | jsonwebtoken 9.0.3, bcrypt 6.0.0, dotenv 18.0.10 |
 | Integrations | Cashfree Node SDK 6.0.6 and Cashfree Web SDK v3, official Brevo SDK 6.2.0, cron 4.4.2, qrcode 1.5.4 |
 | Frontend | HTML5, CSS3 and vanilla JavaScript, compiled Tailwind CSS 4.3.5, GSAP and ScrollTrigger 3.15.1, Lenis 1.3.30, Chart.js 4.6.3, Lucide 1.91.0 |
-| Typography | System sans-serif stack, matching the public reference’s computed typography. The frontend build includes the existing font and library notices |
+| Typography | System sans-serif stack. The frontend build includes third-party library notices |
 
-The frontend uses a permanent near-black and emerald theme and responsive layouts for the public, owner and member pages. The public dashboard is assembled from HTML, CSS and SVG and labeled as a demonstration. GSAP and ScrollTrigger handle entrances, chart strokes, counters and selective scroll effects. Lenis and pointer motion run on compatible desktop devices. The application respects the device’s reduced-motion preference. Chart.js draws database-backed charts in the owner workspace.
+The frontend uses a permanent near-black and emerald theme and responsive layouts for the public, owner and member pages. The public dashboard is assembled from HTML, CSS and SVG and labeled as a demonstration. GSAP and ScrollTrigger handle entrances, chart strokes, counters and selective scroll effects. Lenis and pointer motion run on compatible desktop devices. The application respects the device’s reduced-motion preference. Chart.js draws database-backed charts in the owner workspace. Dashboard navigation keeps the sidebar and top bar mounted, loads API data with fetch, and uses browser history for back, forward, and direct section links.
 
 The backend follows the controller, model, route, middleware and service organization of the [Salon Appointment Booking System](https://github.com/hkrrishu/SalonAppointmentBookingSystem). The design uses the atmosphere of the [commercial GymPulse reference](https://www.gympulse.co.in/#features) with independently designed branding, layout and copy.
 
@@ -150,6 +138,100 @@ The backend follows the controller, model, route, middleware and service organiz
 - Trainer selection records interest for the owner. Paid coaching is pending decisions on package length, assigned service and renewal.
 - Logout revokes all active sessions for the account. Members who share a mobile number can sign in with their unique email.
 - Brevo delivery is best-effort. Reminders run through the local cron or manually.
-- The Vercel deployment, live Atlas connection, Cashfree sandbox transactions and Brevo delivery still need verification with account access and real credentials.
+- Live Atlas connectivity, Cashfree sandbox transactions and Brevo delivery require verification with the respective accounts.
 
-See [verification](docs/VERIFICATION.md) for executed checks and [the API reference](docs/API.md) for routes and request examples.
+## API reference
+
+Routes use the `/api` prefix and return JSON. Monetary amounts are integer INR paise. Record IDs are MongoDB ObjectIds unless documented as Cashfree order IDs. Timestamps return ISO 8601 UTC values. Attendance calendar dates use `YYYY-MM-DD` in the configured gym timezone.
+
+Authenticated requests include the HttpOnly `gympulse_session` JWT cookie received on login or signup. Browsers call the same origin. State-changing requests reject cross-site origins except for provider-to-server webhook traffic, which is authenticated by Cashfree’s signature. Send a JSON object for requests with a body.
+
+Most lists accept `page` and `limit` and return `{ items, page, limit, total }`. The default page size is 20 and the maximum is 100. Standard errors return `{ success: false, message }`. The API uses `400` for invalid input, `401` for missing or invalid auth, `403` for forbidden actions, `404` for absent records, `409` for conflicts, `429` for rate limiting, and `502` or `503` for provider or service availability failures.
+
+### Accounts and public catalogue
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `GET /health` | Public | Process liveness |
+| `POST /user/signup` | Public | Create and sign in a member using `name`, `email`, `phone`, `password` |
+| `POST /user/login` | Public | Sign in using `identifier` (email or Indian mobile number) and `password` |
+| `POST /user/logout` | Authenticated | Clear the cookie and invalidate the account’s active sessions |
+| `GET /user/profile` | Authenticated | Return the signed-in user |
+| `PUT /user/profile` | Authenticated | Update the signed-in user’s `name`, `email`, and `phone` |
+| `GET /user/dashboard` | Member | Return profile, membership status and remaining days, training, check-in counts and recent payments |
+| `GET /user/payments` | Member | Page through the member’s own payments |
+| `GET /membership` | Public | Browse active membership plans |
+| `GET /trainers` | Public | Browse active trainers |
+| `POST /trainers/:id/request` | Member | Register interest in a trainer, idempotently |
+
+Mobile numbers use a 10-digit Indian number with an optional `+91` prefix. Send the registration password as entered. It must have at least eight characters with at most 72 UTF-8 bytes. The owner role is available through the setup command.
+
+### Attendance
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `GET /attendance/eligibility` | Member | Check membership eligibility and retrieve any existing record for today |
+| `POST /attendance/check-in` | Member | Record a check-in with the authenticated member’s ID and the current server timestamp |
+| `GET /attendance/month?month=YYYY-MM` | Member | Return calendar entries, the gym’s current date and the month’s attendance count |
+| `GET /attendance/history` | Member | Page through the member’s own visit history |
+
+A new check-in returns `201` and an existing check-in returns `200` with the original record and `alreadyMarked: true`. A membership must cover the server-generated check-in timestamp. Additional fields in the member check-in request do not control identity or time.
+
+### Payments
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `POST /payment/create-order` | Member | Use `planId` to open or resume checkout and return its Cashfree session ID |
+| `POST /payment/status/:orderId` | Member | Reconcile a member-owned order with Cashfree |
+| `POST /payment/webhook` | Cashfree | Verify signature headers against the original body and reconcile the referenced order |
+
+Checkout and membership activation use the stored plan snapshot. The provider must report the matching INR order as paid and return a successful transaction with the matching amount and currency. Activation inserts the membership in the same MongoDB transaction that marks the payment paid. Unique order, transaction and membership-payment indexes preserve idempotency. An unsuccessful attempt can leave the original Cashfree checkout open for retries.
+
+```json
+{
+  "planId": "070f45112428ac155942d71a"
+}
+```
+
+### Owner workspace
+
+All routes below require the owner role. Member, plan and trainer index routes return paginated results.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /admin/settings` | Return the gym timezone |
+| `GET /admin/dashboard` | Return counts, revenue, recent activity, trends and active plan distribution |
+| `GET /admin/members?q=&status=` | Search name or email and filter by `active` or `inactive` account |
+| `POST /admin/members` | Create a member with `name`, `email`, `phone`, `password` |
+| `GET /admin/members/:id` | Return profile and histories. Accepts `attendancePage`, `paymentPage`, `trainingPage` |
+| `PUT /admin/members/:id` | Edit name, email and phone. Accepts optional boolean `active` |
+| `DELETE /admin/members/:id` | Deactivate the account and revoke active sessions |
+| `GET /admin/plans` | List plans including inactive entries |
+| `POST /admin/plans`, `PUT /admin/plans/:id` | Create or edit a plan |
+| `GET /admin/plans/:id/members` | Page through associated purchases with member details |
+| `GET /admin/trainers` | List trainers including inactive entries |
+| `POST /admin/trainers`, `PUT /admin/trainers/:id` | Create or edit a trainer |
+| `GET /admin/trainers/:id/members` | Page through training records with member details |
+| `GET /admin/attendance?date=&q=` | Filter by gym date or `all`, and by member name or email. Defaults to today |
+| `POST /admin/attendance`, `PUT /admin/attendance/:id` | Enter or correct a check-in with `userId` and ISO `checkedInAt` including a timezone |
+| `DELETE /admin/attendance/:id` | Remove an incorrect record |
+| `GET /admin/attendance/qr` | Return the permanent attendance URL and its PNG data URL |
+| `GET /admin/payments?q=&status=` | Search by member, service, order or transaction ID. Filter by `pending`, `paid`, `failed` or `cancelled` |
+
+Plan bodies require `name`, `description`, `pricePaise` and `durationDays`. Trainer bodies require `name`, `specialization`, `bio` and `pricePaise`. Trainers accept an optional HTTPS `imageUrl`. Both accept a boolean `active` and use `true` when omitted. Existing purchases retain their original terms when a plan changes.
+
+Owner attendance forms convert the entered gym-local time to UTC. The server rejects future times and requires a membership that covers the recorded timestamp. The attendance date is calculated from that timestamp in the gym timezone.
+
+## Testing
+
+From `backend/`, run `npm test` for the unit tests. Run the full suite with an isolated loopback MongoDB replica set URI.
+
+```sh
+GYMPULSE_TEST_MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' npm test
+```
+
+The suite creates an isolated database and removes it at teardown. It covers direct Express asset serving, authentication and roles, owner management, payment verification and transaction idempotency, signed webhook handling, attendance rules and dashboard totals. The payment tests use local Cashfree fixtures. `npm run db:indexes` checks the indexes on the database configured in `.env`.
+
+### Refactor verification
+
+A clean `npm install` and `npm start` passed on Node.js 22.24.0. All 11 automated tests and all eight MongoDB model index checks passed on an isolated replica set. Chrome exercised both dashboards, catalogue and owner forms, the attendance QR and check-in flow, profile edits, and payment status with fixture data. Sidebar navigation issued zero document requests, and the desktop, tablet and mobile checks reported no missing assets, unexpected API errors or uncaught page errors.

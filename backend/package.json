@@ -6,11 +6,13 @@
   "main": "app.js",
   "scripts": {
     "start": "node app.js",
-    "build": "node scripts/buildFrontend.js",
+    "build": "tailwindcss -i ../frontend/css/tailwind.css -o ../frontend/css/utilities.css --minify && node scripts/buildFrontend.js",
     "test": "node --test tests/*.test.js",
     "admin:create": "node scripts/createAdmin.js",
     "db:indexes": "node scripts/verifyIndexes.js",
-    "reminders:run": "node cron/membershipReminder.js"
+    "reminders:run": "node cron/membershipReminder.js",
+    "dev": "node --watch app.js",
+    "postinstall": "npm run build"
   },
   "dependencies": {
     "@getbrevo/brevo": "^6.2.0",
@@ -24,13 +26,14 @@
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "@fontsource-variable/manrope": "^5.2.6",
-    "@fontsource-variable/inter": "^5.2.6",
     "@tailwindcss/cli": "^4.2.0",
     "chart.js": "^4.5.1",
     "gsap": "^3.15.1",
     "lenis": "^1.3.17",
     "lucide-static": "^1.91.0",
     "tailwindcss": "^4.2.0"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }

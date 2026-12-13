@@ -2,7 +2,8 @@ node_modules/
 .env
 .env.*
 !.env.example
-dist/
-.vercel/
+/frontend/css/utilities.css
+/frontend/assets/icons.svg
+/frontend/assets/vendor/
 .DS_Store
 coverage/
