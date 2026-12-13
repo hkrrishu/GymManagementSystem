@@ -188,7 +188,7 @@
   }
 
   function status(value) {
-    const labels = { none: "No membership", active: "Active", expiring: "Expiring", expired: "Expired", pending: "Pending",
+    const labels = { unpaid: "Unpaid", revoked: "Revoked", none: "No membership", active: "Active", expiring: "Expiring", expired: "Expired", pending: "Pending",
       paid: "Paid", failed: "Failed", inactive: "Deactivated", cancelled: "Cancelled", upcoming: "Upcoming",
       requested: "Interest recorded", purchased: "Purchased" };
     return '<span class="status ' + esc(value) + '"><span class="status-dot"></span>' + esc(labels[value] || value) + "</span>";
@@ -258,9 +258,22 @@
     return '<img src="' + esc(url.href) + '" alt="Portrait of ' + esc(name) + '" referrerpolicy="no-referrer" loading="lazy">';
   }
 
+  function benefitsList(benefits) {
+    return benefits?.length ? '<ul class="membership-benefits">' + benefits.map((benefit) =>
+      '<li>' + icon("check") + '<span>' + esc(benefit) + '</span></li>').join("") + '</ul>' : "";
+  }
+
+  function membershipTable(items, timezone) {
+    return table(["Plan", "Amount", "Purchased", "Starts", "Expires", "Duration", "Payment", "Type", "Status"],
+      items.map((row) => [esc(row.planName), money(row.pricePaise), date(row.purchasedAt, timezone),
+        date(row.startsAt, timezone), date(row.expiresAt, timezone), row.durationDays + " days",
+        esc(row.cashReference || row.paymentId?.transactionId || row.paymentId?.orderId || "—"),
+        row.purchaseType === "renewal" ? "Renewal" : "Initial purchase", status(row.status)]), "No membership purchases yet");
+  }
+
   function planCard(plan, action = "", heading = "h3") {
     return `<article class="catalog-card"><span class="feature-icon">${icon("ticket")}</span><${heading}>${esc(plan.name)}</${heading}>
-      <p>${esc(plan.description)}</p><strong class="card-price">${money(plan.pricePaise)}</strong><p>${plan.durationDays} days</p>${action}</article>`;
+      <p>${esc(plan.description)}</p><strong class="card-price">${money(plan.pricePaise)}</strong><p>${plan.durationDays} days</p>${benefitsList(plan.benefits)}${action}</article>`;
   }
 
   function trainerCard(trainer, action = "", heading = "h3") {
@@ -275,7 +288,7 @@
       ...(owner ? [esc(item.userId?.name || "Member")] : []), esc(item.planName), money(item.amountPaise),
       date(item.paidAt || item.createdAt, timezone), esc(item.transactionId || item.orderId), status(item.status),
       ...(showLinks ? ['<a class="text-link" href="/payment-success.html?order_id=' + encodeURIComponent(item.orderId) + '">' +
-        (item.status === "paid" ? "Receipt" : "Check status") + "</a>"] : []),
+        (item.status === "paid" ? "Receipt" : "Check status") + "</a>" + (item.status === "paid" ? ' <a class="text-link" href="/api/user/finance/receipts/' + esc(item._id) + '">PDF receipt</a>' : "")] : []),
     ]);
     return table(headings, rows, "No payments yet");
   }
@@ -344,5 +357,5 @@
   footer();
   setIcons();
   window.Gym = { $, all, esc, icon, reduced, money, date, time, dateKey, api, session, home, nextPath, loginUrl, workspace, toggleWorkspace, initials, ownerSections, memberSections, pages: {},
-    toast, busy, feedback, validatePassword, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, paymentTable, attendanceTable, errorPanel };
+    toast, busy, feedback, validatePassword, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, benefitsList, membershipTable, paymentTable, attendanceTable, errorPanel };
 })();

@@ -53,7 +53,7 @@ Set `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PHONE`, and `ADMIN_PASSWORD` in `backend
 
 ### Brevo
 
-Create a Brevo API key and verify a sender in your Brevo account. Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, and optionally `BREVO_SENDER_NAME`. Set `APP_URL` to the origin recipients should open. Welcome, activation, payment and expiry reminder emails use branded inline templates. A renewal confirmation template is ready for the eventual renewal flow.
+Create a Brevo API key and verify a sender in your Brevo account. Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, and optionally `BREVO_SENDER_NAME`. Set `APP_URL` to the origin recipients should open. Welcome, activation, payment and expiry reminder emails use branded inline templates. Verified renewals use the existing renewal confirmation template.
 
 Use `ENABLE_REMINDER_CRON=true` with a continuously running local Node process. The job checks every 30 minutes for memberships expiring within three days. `npm run reminders:run` performs one manual pass. Registration and payment remain valid if email delivery fails. [Brevo Node.js SDK](https://developers.brevo.com/guides/node-js)
 
@@ -134,7 +134,7 @@ The backend follows the controller, model, route, middleware and service organiz
 ## Current boundaries
 
 - The static QR URL can be reused outside the gym. It tracks consistency and requires a valid member session and membership.
-- A new membership starts at verified payment time. Checkout permits a new purchase after expiry and blocks purchases while a membership is active. Early renewal, overlapping memberships and automatic renewal remain open decisions.
+- Renewal is manual and opens at seven 24-hour days remaining, inclusive. A verified early renewal starts exactly when the active period ends. A verified purchase made after expiry starts at Cashfree’s payment completion time. An upcoming period blocks another advance renewal.
 - Trainer selection records interest for the owner. Paid coaching is pending decisions on package length, assigned service and renewal.
 - Logout revokes all active sessions for the account. Members who share a mobile number can sign in with their unique email.
 - Brevo delivery is best-effort. Reminders run through the local cron or manually.
@@ -159,6 +159,7 @@ Most lists accept `page` and `limit` and return `{ items, page, limit, total }`.
 | `GET /user/profile` | Authenticated | Return the signed-in user |
 | `PUT /user/profile` | Authenticated | Update the signed-in user’s `name`, `email`, and `phone` |
 | `GET /user/dashboard` | Member | Return profile, membership status and remaining days, training, check-in counts and recent payments |
+| `GET /user/memberships` | Member | Page through the signed-in member’s membership history |
 | `GET /user/payments` | Member | Page through the member’s own payments |
 | `GET /membership` | Public | Browse active membership plans |
 | `GET /trainers` | Public | Browse active trainers |
@@ -203,6 +204,7 @@ All routes below require the owner role. Member, plan and trainer index routes r
 | `GET /admin/dashboard` | Return counts, revenue, recent activity, trends and active plan distribution |
 | `GET /admin/members?q=&status=` | Search name or email and filter by `active` or `inactive` account |
 | `POST /admin/members` | Create a member with `name`, `email`, `phone`, `password` |
+| `GET /admin/members/:id/memberships` | Page through the selected member’s membership history |
 | `GET /admin/members/:id` | Return profile and histories. Accepts `attendancePage`, `paymentPage`, `trainingPage` |
 | `PUT /admin/members/:id` | Edit name, email and phone. Accepts optional boolean `active` |
 | `DELETE /admin/members/:id` | Deactivate the account and revoke active sessions |
@@ -218,9 +220,51 @@ All routes below require the owner role. Member, plan and trainer index routes r
 | `GET /admin/attendance/qr` | Return the permanent attendance URL and its PNG data URL |
 | `GET /admin/payments?q=&status=` | Search by member, service, order or transaction ID. Filter by `pending`, `paid`, `failed` or `cancelled` |
 
-Plan bodies require `name`, `description`, `pricePaise` and `durationDays`. Trainer bodies require `name`, `specialization`, `bio` and `pricePaise`. Trainers accept an optional HTTPS `imageUrl`. Both accept a boolean `active` and use `true` when omitted. Existing purchases retain their original terms when a plan changes.
+Plan bodies require `name`, `description`, `pricePaise` and `durationDays`. Optional `benefits` accepts up to 12 strings of 160 characters each. Trainer bodies require `name`, `specialization`, `bio` and `pricePaise`. Trainers accept an optional HTTPS `imageUrl`. Both accept a boolean `active` and use `true` when omitted. Existing purchases retain their original terms when a plan changes.
 
 Owner attendance forms convert the entered gym-local time to UTC. The server rejects future times and requires a membership that covers the recorded timestamp. The attendance date is calculated from that timestamp in the gym timezone.
+
+## Membership lifecycle
+
+Checkout reserves one open payment per member. It captures the selected plan’s name, price, duration and benefits, and rechecks renewal eligibility under a per-member transaction lock. A verified payment and its membership record are committed together. Overlapping periods are prevented by placing a newly verified period at the later of payment completion and the last expiry. Upcoming periods do not authorize attendance until their start time.
+
+History uses membership and payment records. Existing plans and purchases without recorded benefits display no benefit list. Legacy history derives the initial purchase from the first membership and reads the original payment timestamp when available. No migration or new indexes are required.
+
+## Payments and finance
+
+Open **Payments** in the owner workspace. Record a cash grant by selecting an active member and published membership plan, entering the amount actually received and the payment date in the gym timezone, and confirming. An optional due date applies to remaining dues. Enter zero for an unpaid grant. A new period starts at activation unless it is an eligible early renewal. An open Cashfree checkout must be resolved before recording a cash grant for that member.
+
+The outstanding dues table supports member search and due-date filters. Collecting dues creates a separate cash transaction and cannot exceed the server-calculated balance. Access follows the membership period, even with outstanding dues.
+
+Refund a specific successful transaction. For cash, confirm that cash was returned. For Cashfree, GymPulse reserves the amount before submitting requests and verifies the refund through Cashfree’s lookup API. Use **Verify / retry** for pending requests. The provider can process refunds asynchronously, and GymPulse applies a refund only after verified success. For each refund, choose whether to reduce the agreed charge or reopen a balance, and separately whether to revoke the associated membership. Revocations are timestamped and preserve the original period and other membership records. [Cashfree Create Refund](https://www.cashfree.com/docs/api-reference/payments/latest/refunds/create-refund) · [Cashfree Get Refund](https://www.cashfree.com/docs/api-reference/payments/latest/refunds/get-refund)
+
+- Successful collections include a downloadable PDF receipt. Cash receipts include the balance at the time of collection. Refunds remain separate entries. Older Cashfree receipts use the current member name when no original name snapshot exists.
+- Today’s and this month’s headline gross figures use all methods. Filtered totals and the daily or monthly chart use the selected dates, method, and transaction status. Net collections subtract completed refunds from gross collections.
+- The CSV export includes all transactions matching the report filters. Currency is INR and the exported transaction timestamp is UTC.
+- Members can see their own cash transactions, refunds, balances and due dates in the member dashboard and profile. Receipts use the same session as the dashboard.
+
+### Finance API
+
+All owner endpoints below require owner authorization.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/admin/finance/report` | Filter transactions by `from`, `to`, `method`, and `status` |
+| GET | `/api/admin/finance/export` | Download filtered CSV |
+| GET | `/api/admin/finance/dues` | Search balances by `q` and filter by `due` |
+| GET | `/api/admin/finance/accounts/:id/entries` | Review collection and refund history |
+| POST | `/api/admin/finance/cash` | Record cash or unpaid membership activation |
+| POST | `/api/admin/finance/accounts/:id/collect` | Apply cash to an existing balance |
+| POST | `/api/admin/finance/accounts/:id/refund` | Record cash refund or request Cashfree refund |
+| POST | `/api/admin/finance/refunds/:reference/verify` | Verify or retry the same Cashfree refund |
+| GET | `/api/user/finance/entries`, `/api/user/finance/dues` | Read the signed-in member’s financial history and dues |
+| GET | `/api/user/finance/receipts/:reference` | Download a receipt as the member or owner |
+
+For cash operations and refund creation, send a UUID in `key`. Retry the same operation with the same UUID and body. The database rejects reuse for a different operation. Pass all amounts as integer paise.
+
+### Finance storage and setup
+
+Run `npm install` in `backend/` to install PDFKit. Setup uses the existing MongoDB replica set and Cashfree credentials. No migration is required. `CashAccount` stores cash membership purchases and has a unique internal reference. `FinanceEntry` stores individual collections, unpaid grants, and refunds with an operation ID, owner, amount, and date. Indexes cover purchase history, member history, and report dates. Memberships retain the original dates and store revocation separately. Cash purchases use their own reference instead of a Cashfree order.
 
 ## Testing
 
@@ -235,3 +279,7 @@ The suite creates an isolated database and removes it at teardown. It covers dir
 ### Refactor verification
 
 A clean `npm install` and `npm start` passed on Node.js 22.24.0. All 11 automated tests and all eight MongoDB model index checks passed on an isolated replica set. Chrome exercised both dashboards, catalogue and owner forms, the attendance QR and check-in flow, profile edits, and payment status with fixture data. Sidebar navigation issued zero document requests, and the desktop, tablet and mobile checks reported no missing assets, unexpected API errors or uncaught page errors.
+
+### Phase 2 verification
+
+All 13 tests passed on Node.js 22 with an isolated MongoDB replica set. The finance tests cover full, partial and unpaid cash activation, duplicate and concurrent collections, refund limits and state changes, explicit revocation, receipt access, cash reports, and CSV escaping. Chrome verified the owner cash grant and collection flows, receipt links, and existing dashboard navigation. Cashfree responses were verified with fixtures. Live refunds and Brevo delivery require sandbox or production account testing.

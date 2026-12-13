@@ -7,6 +7,7 @@ const schema = new Schema({
   password: { type: String, required: true, select: false },
   role: { type: String, enum: ["admin", "user"], default: "user", required: true },
   active: { type: Boolean, default: true, required: true },
+  membershipVersion: { type: Number, select: false },
   sessionVersion: { type: Number, default: 0, select: false },
 }, { timestamps: true });
 schema.index({ role: 1, createdAt: -1 });

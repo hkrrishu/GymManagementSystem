@@ -1,6 +1,7 @@
 const { timezone } = require("./config");
 const { fail } = require("./validation");
 const dayMs = 86400000;
+const renewalWindowMs = 7 * dayMs;
 const formatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
 });
@@ -31,14 +32,15 @@ function timestamp(value) {
 }
 
 function activeAt(date = new Date()) {
-  return { startsAt: { $lte: date }, expiresAt: { $gt: date } };
+  return { startsAt: { $lte: date }, expiresAt: { $gt: date }, $or: [{ revokedAt: null }, { revokedAt: { $gt: date } }] };
 }
 
 function membershipStatus(record, now = new Date()) {
   if (!record) return "none";
+  if (record.revokedAt && record.revokedAt <= now) return "revoked";
   if (record.expiresAt <= now) return "expired";
   if (record.startsAt > now) return "upcoming";
-  return +record.expiresAt - +now <= 7 * dayMs ? "expiring" : "active";
+  return +record.expiresAt - +now <= renewalWindowMs ? "expiring" : "active";
 }
 
-module.exports = { dayAt, dayMs, dateKey, shiftDay, timestamp, activeAt, membershipStatus };
+module.exports = { dayAt, dayMs, renewalWindowMs, dateKey, shiftDay, timestamp, activeAt, membershipStatus };

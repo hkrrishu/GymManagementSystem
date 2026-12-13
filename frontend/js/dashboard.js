@@ -6,20 +6,49 @@ Gym.pages.dashboard = async function memberSection({
   let timezone;
 
   function membershipPanel(data) {
-    const plan = data.membership;
-    if (!plan) return `<section class="panel membership-hero"><div class="panel-head"><h2>Membership</h2></div>
-      ${empty("You don’t have a membership yet", "Choose a plan to start checking in.", "ticket")}
-      <a class="button primary mt-3" href="/membership.html">Browse plans ${icon("arrow-right")}</a></section>`;
-    const progress = Math.min(100, Math.round(data.remainingDays / plan.durationDays * 100));
-    return `<section class="panel membership-hero">
-      <div class="panel-head"><span class="micro-label">YOUR MEMBERSHIP</span>${status(data.membershipStatus)}</div>
-      <h2>${esc(plan.planName)}</h2><div class="validity"><strong>${data.remainingDays}</strong> days remaining</div>
-      <div class="progress" role="progressbar" aria-label="Membership time remaining" aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100"><span style="--progress:${progress}%"></span></div>
-      <dl class="detail-grid"><div><dt>Starts</dt><dd>${date(plan.startsAt, timezone)}</dd></div><div><dt>Expires</dt><dd>${date(plan.expiresAt, timezone)}</dd></div><div><dt>Duration</dt><dd>${plan.durationDays} days</dd></div></dl>
-      <a class="button ${data.remainingDays ? "primary" : "secondary"}" href="${data.remainingDays ? "/attendance.html" : "/membership.html"}">${data.remainingDays ? "Check in" : "Browse memberships"} ${icon("arrow-right")}</a>
-    </section>`;
-  }
+    const started = performance.now();
+    const hour = 3600000;
+    const week = 168 * hour;
+    const dateTime = (value) => new Intl.DateTimeFormat("en-IN", {
+      dateStyle: "medium", timeStyle: "short", timeZone: timezone,
+    }).format(new Date(value));
 
+    function update(host) {
+      const now = Date.parse(data.serverNow) + performance.now() - started;
+      const upcoming = data.upcoming && Date.parse(data.upcoming.startsAt) > now ? data.upcoming : null;
+      const plan = data.upcoming && !upcoming ? data.upcoming : data.membership;
+      const left = plan && !plan.revokedAt ? Math.max(0, Date.parse(plan.expiresAt) - now) : 0;
+      const active = !plan?.revokedAt && left > 0 && Date.parse(plan.startsAt) <= now;
+      const hours = Math.ceil(left / hour);
+      const label = plan?.revokedAt ? "revoked" : active ? left <= week ? "expiring" : "active" : plan ? "expired" : "none";
+      const opens = upcoming ? Math.max(Date.parse(upcoming.startsAt), Date.parse(upcoming.expiresAt) - week) :
+        plan ? Date.parse(plan.expiresAt) - week : 0;
+      const message = upcoming ? "Renewal is scheduled. Next renewal opens " + dateTime(opens) + "." :
+        active && left > week ? "Renewal opens " + dateTime(opens) + "." :
+        active ? "Eligible to renew. Your new plan starts when this period ends." :
+        plan ? "This membership has expired. Choose a plan to rejoin." : "Choose a plan to start checking in.";
+      const content = `<div class="panel-head"><span class="micro-label">YOUR MEMBERSHIP</span>${status(label)}</div>
+        <h2>${plan ? esc(plan.planName) : "No membership yet"}</h2>
+        ${plan ? `<p class="validity"><strong>${Math.floor(hours / 24)} days ${hours % 24} hours</strong> remaining</p>
+        <div class="progress" role="progressbar" aria-label="Membership time remaining" aria-valuenow="${Math.min(100, Math.round(left / (plan.durationDays * 24 * hour) * 100))}"><span style="--progress:${Math.min(100, Math.round(left / (plan.durationDays * 24 * hour) * 100))}%"></span></div>
+        <dl class="detail-grid"><div><dt>Starts</dt><dd>${dateTime(plan.startsAt)}</dd></div><div><dt>Expires</dt><dd>${dateTime(plan.expiresAt)}</dd></div></dl>
+        ${Gym.benefitsList(plan.benefits)}` : ""}
+        ${upcoming ? `<div class="notice info mt-3"><strong>${esc(upcoming.planName)}</strong> ${status("upcoming")}
+        <p>Starts ${dateTime(upcoming.startsAt)} · Ends ${dateTime(upcoming.expiresAt)}</p>${Gym.benefitsList(upcoming.benefits)}</div>` : ""}
+        <p class="muted mt-3">${esc(message)}</p>
+        ${active ? '<a class="button secondary mt-3" href="/attendance.html">Check in</a> ' : ""}
+        ${!upcoming && (!active || left <= week) ? '<a class="button primary mt-3" href="/membership.html">' +
+          (active ? 'Renew Membership' : 'Browse memberships') + '</a>' : ""}`;
+      if (content !== host.membershipMarkup) {
+        host.membershipMarkup = content;
+        host.innerHTML = content;
+      }
+    }
+    const host = $("#membership-period");
+    update(host);
+    const timer = setInterval(() => update(host), 1000);
+    signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+  }
   function trainingPanel(rows) {
     return `<section class="panel"><div class="panel-head"><h2>Personal training</h2><a class="text-link" href="/trainers.html">Browse trainers ${icon("arrow-up-right")}</a></div>
       ${rows.length ? '<ul class="activity-list">' + rows.map((row) => `<li><span class="avatar">${icon("dumbbell")}</span><div><strong>${esc(row.trainerName)}</strong>
@@ -94,7 +123,7 @@ Gym.pages.dashboard = async function memberSection({
   timezone = data.timezone;
   if (profile) {
     main.innerHTML = pageHead("My profile", "Manage your account and review your gym activity.") + `<div class="stack">
-      <div class="columns">${editProfile(data)}${membershipPanel(data)}</div>
+      <div class="columns">${editProfile(data)}<section class="panel membership-hero" id="membership-period"></section></div>
       <div class="columns"><section class="panel" id="member-calendar"><div class="skeleton"></div></section>${trainingPanel(data.trainings)}</div>
       <section class="panel"><div class="panel-head"><h2>Attendance history</h2></div><div id="attendance-history"><div class="skeleton"></div></div></section>
       <section class="panel" id="payment-history"><div class="panel-head"><h2>Payment history</h2></div><div id="payments"><div class="skeleton"></div></div></section></div>`;
@@ -104,7 +133,7 @@ Gym.pages.dashboard = async function memberSection({
   } else {
     main.innerHTML = pageHead("Welcome, " + data.user.name.split(" ")[0], "Keep track of your membership and every visit.",
       '<a class="button primary" href="/attendance.html">' + icon("scan-line") + " Check in</a>") + `<div class="stack">
-      <div class="columns">${membershipPanel(data)}
+      <div class="columns"><section class="panel membership-hero" id="membership-period"></section>
         <section class="panel"><div class="panel-head"><h2>Your attendance</h2>${icon("activity")}</div>
         <dl class="detail-grid"><div><dt>Visits this month</dt><dd class="text-2xl" data-count="${data.monthAttendance}">${data.monthAttendance}</dd></div>
         <div><dt>All-time visits</dt><dd class="text-2xl" data-count="${data.attendanceTotal}">${data.attendanceTotal}</dd></div></dl>
@@ -112,8 +141,19 @@ Gym.pages.dashboard = async function memberSection({
         <a class="text-link mt-3" href="/profile.html">View profile ${icon("arrow-up-right")}</a></section></div>
       <div class="columns"><section class="panel" id="member-calendar"><div class="skeleton"></div></section>${trainingPanel(data.trainings)}</div>
       <section class="panel"><div class="panel-head"><h2>Recent payments</h2><a class="text-link" href="/profile.html#payment-history">Payment history ${icon("arrow-up-right")}</a></div>
-      ${paymentTable(data.payments, false, timezone)}</section></div>`;
+      ${paymentTable(data.payments, false, timezone)}</section>
+      <section class="panel"><div class="panel-head"><h2>Membership history</h2></div><div id="membership-history"><div class="skeleton"></div></div></section></div>`;
+    history($("#membership-history"), "/user/memberships", (items) => Gym.membershipTable(items, timezone));
   }
+  main.insertAdjacentHTML("beforeend", '<section class="panel mt-3"><h2>Outstanding balances</h2><div id="member-dues"></div></section>' +
+    '<section class="panel mt-3"><h2>Cash collections and refunds</h2><div id="member-finance"></div></section>');
+  history($("#member-dues"), "/user/finance/dues", (rows) => Gym.table(["Plan", "Original price", "Balance", "Due", "Settlement"],
+    rows.map((row) => [esc(row.planName), Gym.money(row.amountPaise), Gym.money(row.outstandingPaise), date(row.dueAt, "UTC"),
+      row.outstandingPaise >= row.amountPaise ? "Unpaid" : "Partially paid"]), "No outstanding balances"));
+  history($("#member-finance"), "/user/finance/entries", (rows) => Gym.table(["Reference", "Type", "Amount", "Date", "Status", "Receipt"],
+    rows.map((row) => [esc(row._id), esc(row.type), Gym.money(row.amountPaise), date(row.date, timezone), status(row.status),
+      row.type === "collection" && row.status === "paid" ? '<a class="text-link" href="/api/user/finance/receipts/' + esc(row._id) + '">PDF receipt</a>' : "—"]), "No cash collections or refunds"));
+  membershipPanel(data);
   animate();
   mountAttendanceCalendar($("#member-calendar"), data.today, { api, signal, state });
 };

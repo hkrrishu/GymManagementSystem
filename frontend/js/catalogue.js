@@ -25,11 +25,11 @@
     const requested = new Set();
 
     function action(item) {
-      const label = trainers ? "Register interest" : "Choose plan";
+      const label = trainers ? "Register interest" : membership?.reason === "renewal" ? "Renew with this plan" : "Choose plan";
       if (!user) return '<a class="button secondary" href="' + loginUrl(path) + '">Log in to ' + (trainers ? "register interest" : "join") + " " + icon("arrow-right") + "</a>";
       if (user.role !== "user") return "";
       if (trainers && requested.has(item._id)) return '<span class="status requested">' + icon("check") + " Interest recorded</span>";
-      if (!trainers && ["active", "expiring"].includes(membership)) return '<a class="button secondary" href="/dashboard.html">View my membership ' + icon("arrow-right") + "</a>";
+      if (!trainers && membership && !membership.allowed) return '<a class="button secondary" href="/dashboard.html">View my membership ' + icon("arrow-right") + "</a>";
       return '<button type="button" class="button primary" data-item="' + item._id + '">' + label + " " + icon("arrow-right") + "</button>";
     }
 
@@ -57,7 +57,7 @@
 
     if (user?.role === "user") {
       const overview = await api("/user/dashboard");
-      membership = overview.membershipStatus;
+      membership = overview.renewal;
       for (const row of overview.trainings) if (row.status === "requested" && row.trainerId) requested.add(String(row.trainerId._id));
     }
     const title = trainers ? "Find your trainer" : "Find your membership";

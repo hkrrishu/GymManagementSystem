@@ -4,7 +4,7 @@ const { Membership, MembershipPlan, Payment, User } = require("../models");
 const cashfree = require("../services/cashfreeService");
 const { notify } = require("../services/emailService");
 const { appUrl, timezone } = require("../utils/config");
-const { activeAt, dayMs } = require("../utils/dates");
+const { membershipPeriods, lockMemberships, activate } = require("../services/membershipService");
 const validate = require("../utils/validation");
 
 function verifyOrder(order, payment) {
@@ -18,7 +18,7 @@ function orderSummary(payment, membership) {
   return {
     orderId: payment.orderId, status: payment.status, checkoutOpen: payment.checkoutOpen,
     transactionId: payment.transactionId, amountPaise: payment.amountPaise, planName: payment.planName,
-    membership, timezone,
+    membership, timezone, serverNow: new Date(),
   };
 }
 
@@ -46,25 +46,21 @@ async function reconcile(payment) {
     if (!Number.isFinite(+paidAt)) validate.fail(502, "Cashfree has not returned the payment time");
     const transactionId = String(attempt.cf_payment_id);
     const result = await mongoose.connection.transaction(async (session) => {
+      await lockMemberships(payment.userId, session);
       const current = await Payment.findById(payment._id).select("+paymentSessionId").session(session);
       if (current.status === "paid") {
         return { payment: current, membership: await Membership.findOne({ paymentId: current._id }).session(session).lean() };
       }
       current.set({ status: "paid", transactionId, paidAt, checkoutOpen: false, paymentSessionId: undefined });
       await current.save({ session });
-      const membership = new Membership({
-        userId: current.userId, planId: current.planId, paymentId: current._id, planName: current.planName,
-        pricePaise: current.amountPaise, durationDays: current.durationDays, startsAt: paidAt,
-        expiresAt: new Date(+paidAt + current.durationDays * dayMs),
-      });
-      await membership.save({ session });
+      const membership = await activate(current, paidAt, session);
       return { payment: current, membership: membership.toObject(), activated: true };
     });
     if (result.activated) {
       const user = await User.findById(payment.userId);
       if (user) await Promise.all([
         notify("payment", user, result.membership, result.payment),
-        notify("activation", user, result.membership, result.payment),
+        notify(result.membership.purchaseType === "renewal" ? "renewal" : "activation", user, result.membership, result.payment),
       ]);
     }
     return orderSummary(result.payment, result.membership);
@@ -74,8 +70,9 @@ async function reconcile(payment) {
   const pending = attempts.some((row) => row.payment_status === "PENDING");
   const failed = attempts.some((row) => row.payment_status === "FAILED");
   const dropped = attempts.some((row) => row.payment_status === "USER_DROPPED");
-  const closed = terminal && !pending;
-  const status = pending ? "pending" : failed ? "failed" : dropped || closed ? "cancelled" : "pending";
+  const awaitingConfirmation = attempts.some((row) => row.payment_status === "SUCCESS");
+  const closed = terminal && !pending && !awaitingConfirmation;
+  const status = pending || awaitingConfirmation ? "pending" : failed ? "failed" : dropped || closed ? "cancelled" : "pending";
   const updated = await Payment.findOneAndUpdate({ _id: payment._id, checkoutOpen: true, status: { $ne: "paid" } },
     { status, checkoutOpen: !closed, ...(closed ? { $unset: { paymentSessionId: 1 } } : {}) }, { returnDocument: "after" });
   if (updated) return orderSummary(updated);
@@ -96,23 +93,27 @@ exports.createOrder = async (req, res) => {
     payment = null;
   }
 
-  if (await Membership.exists({ userId: user._id, ...activeAt() })) {
-    validate.fail(409, "Your membership is active. Early renewals and overlapping plans are not available.");
-  }
-
   if (!payment) {
-    const plan = await MembershipPlan.findOne({ _id: planId, active: true });
-    if (!plan) validate.fail(404, "This membership plan is unavailable");
-    try {
-      payment = await Payment.create({
+    payment = await mongoose.connection.transaction(async (session) => {
+      await lockMemberships(user._id, session);
+      const existing = await openOrder().session(session);
+      if (existing) return existing;
+      const { renewal } = await membershipPeriods(user._id, new Date(), session);
+      if (!renewal.allowed) {
+        validate.fail(409, renewal.reason === "scheduled"
+          ? "You already have an upcoming membership."
+          : "Renewal opens seven days before your current membership expires.");
+      }
+      const plan = await MembershipPlan.findOne({ _id: planId, active: true }).session(session);
+      if (!plan) validate.fail(404, "This membership plan is unavailable");
+      const record = new Payment({
         userId: user._id, planId: plan._id, planName: plan.name, durationDays: plan.durationDays,
-        amountPaise: plan.pricePaise, orderId: randomUUID(), checkoutExpiresAt: new Date(Date.now() + 30 * 60000),
+        benefits: plan.benefits || [], amountPaise: plan.pricePaise, memberName: user.name, orderId: randomUUID(),
+        checkoutExpiresAt: new Date(Date.now() + 30 * 60000),
       });
-    } catch (error) {
-      if (error.code !== 11000) throw error;
-      payment = await openOrder();
-      if (!payment) validate.fail(409, "Checkout just changed. Refresh and try again.");
-    }
+      await record.save({ session });
+      return record;
+    });
   }
 
   if (String(payment.planId) !== String(planId)) {

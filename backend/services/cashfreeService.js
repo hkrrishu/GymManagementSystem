@@ -59,3 +59,8 @@ function verifyWebhook(signature, rawBody, timestamp) {
 }
 
 module.exports = { createOrder, fetchOrder, fetchPayments, verifyWebhook, mode, ensureConfigured };
+
+module.exports.createRefund = async (orderId, refund, idempotencyKey) =>
+  (await getClient().PGOrderCreateRefund(orderId, refund, undefined, idempotencyKey, { timeout: 6000 })).data;
+module.exports.fetchRefund = async (orderId, refundId) =>
+  (await getClient().PGOrderFetchRefund(orderId, refundId, undefined, undefined, { timeout: 6000 })).data;

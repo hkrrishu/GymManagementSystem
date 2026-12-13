@@ -5,6 +5,8 @@ module.exports = {
   Trainer: require("./trainer"),
   PersonalTraining: require("./personalTraining"),
   Attendance: require("./attendance"),
+  CashAccount: require("./cashAccount"),
+  FinanceEntry: require("./financeEntry"),
   Payment: require("./payment"),
   RateLimit: require("./rateLimit"),
 };

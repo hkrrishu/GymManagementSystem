@@ -3,7 +3,11 @@ const { membershipStatus } = require("../utils/dates");
 const validate = require("../utils/validation");
 
 function fields(body) {
+  if (body.benefits !== undefined && (!Array.isArray(body.benefits) || body.benefits.length > 12)) {
+    validate.fail(400, "Provide up to 12 benefits as an array of strings");
+  }
   return {
+    benefits: (body.benefits || []).map((benefit) => validate.text(benefit, "Benefit", 160)),
     name: validate.text(body.name, "Plan name", 80),
     description: validate.text(body.description, "Description", 500),
     pricePaise: validate.integer(body.pricePaise, "Price in paise", 100, 100000000),

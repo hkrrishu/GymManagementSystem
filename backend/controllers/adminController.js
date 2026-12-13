@@ -12,8 +12,8 @@ exports.members = async (req, res) => {
   }
   if (req.query.status === "active" || req.query.status === "inactive") filter.active = req.query.status === "active";
   const result = await validate.paginated(User, filter, req.query, { createdAt: -1, _id: -1 });
-  const memberships = await Membership.find({ userId: { $in: result.items.map((user) => user._id) } })
-    .select("userId planName startsAt expiresAt").sort({ expiresAt: -1 }).lean();
+  const memberships = await Membership.find({ userId: { $in: result.items.map((user) => user._id) }, startsAt: { $lte: new Date() } })
+    .select("userId planName startsAt expiresAt revokedAt").sort({ expiresAt: -1 }).lean();
   const byUser = new Map();
   for (const row of memberships) {
     const key = String(row.userId);
@@ -91,10 +91,10 @@ exports.dashboard = async (req, res) => {
         { $lookup: { from: User.collection.name, localField: "_id", foreignField: "_id", as: "member" } },
         { $match: { "member.active": true } },
         { $facet: {
-          active: [{ $match: { "membership.expiresAt": activeAt(now).expiresAt } }, { $count: "count" }],
+          active: [{ $match: { "membership.revokedAt": null, "membership.expiresAt": activeAt(now).expiresAt } }, { $count: "count" }],
           expired: [{ $match: { "membership.expiresAt": { $lte: now } } }, { $count: "count" }],
           distribution: [
-            { $match: { "membership.expiresAt": { $gt: now } } },
+            { $match: { "membership.revokedAt": null, "membership.expiresAt": { $gt: now } } },
             { $group: { _id: "$membership.planId", count: { $sum: 1 }, label: { $first: "$membership.planName" } } },
             { $sort: { count: -1, _id: 1 } },
           ],
@@ -131,4 +131,10 @@ exports.dashboard = async (req, res) => {
       return { label, value: attendanceTrend.find((row) => row._id === label)?.value || 0 };
     }),
   });
+};
+
+exports.membershipHistory = async (req, res) => {
+  const userId = validate.id(req.params.id);
+  if (!await User.exists({ _id: userId, role: "user" })) validate.fail(404, "Member not found");
+  res.json(await require("../services/membershipService").history(userId, req.query));
 };

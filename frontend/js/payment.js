@@ -4,8 +4,9 @@ Gym.pages.payment = async function paymentSection({ $, api, content: main, route
 
   function render(result) {
     const paid = result?.status === "paid" && result.membership;
-    const headings = { paid: "Membership activated", pending: "Payment pending", failed: "Payment failed", cancelled: "Checkout cancelled" };
-    const copy = paid ? "Cashfree verified your payment and your membership is ready." :
+    const upcoming = paid && new Date(result.membership.startsAt) > new Date(result.serverNow);
+    const headings = { paid: upcoming ? "Renewal scheduled" : "Membership activated", pending: "Payment pending", failed: "Payment failed", cancelled: "Checkout cancelled" };
+    const copy = upcoming ? "Cashfree verified your payment. Your renewed period starts after the current membership ends." : paid ? "Cashfree verified your payment and your membership is ready." :
       result?.checkoutOpen ? "Check the latest payment status or return to memberships to resume your checkout." :
         "This checkout has closed. Browse memberships to start a new order.";
     main.innerHTML = `<section class="panel checkin-wrap"><span class="success-mark">${icon(paid ? "check" : "credit-card")}</span>

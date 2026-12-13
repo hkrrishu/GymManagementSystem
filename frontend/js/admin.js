@@ -1,9 +1,11 @@
-Gym.pages.admin = async function ownerSection({
+Gym.pages.admin = async function ownerSection(context) {
+  const {
   $, api, content: main, route, state, signal: viewSignal, dialog, confirm, toast, animate,
-}) {
+} = context;
   const { esc, icon, date, dateKey, time, money, status, table, pagination, empty, pageHead,
     field, feedback, busy, paymentTable, attendanceTable } = Gym;
   const view = route.selected;
+  if (view === "payments") return Gym.financeSection(context);
   const base = "/admin/";
   state.page ??= 1;
   let timezone = "Asia/Kolkata";
@@ -118,7 +120,7 @@ Gym.pages.admin = async function ownerSection({
     if (view === "members") return table(["Member", "Email", "Account", "Membership", "Actions"], data.items.map((row) => [
       "<strong>" + esc(row.name) + "</strong>", esc(row.email), status(row.active ? "active" : "inactive"),
       (row.membership ? esc(row.membership.planName) + " " : "") + status(row.membershipStatus),
-      '<div class="table-actions">' + action("member", "View", row._id) + action("edit", "Edit", row._id) +
+      '<div class="table-actions">' + action("member", "View", row._id) + action("membership-history", "Membership history", row._id) + action("edit", "Edit", row._id) +
       (row.active ? action("deactivate", "Deactivate", row._id) : action("reactivate", "Reactivate", row._id)) + "</div>",
     ]), "No members match these filters");
     if (view === "plans") return table(["Plan", "Price", "Duration", "Status", "Actions"], data.items.map((row) => [
@@ -204,6 +206,7 @@ Gym.pages.admin = async function ownerSection({
     const price = field("price", view === "plans" ? "Price (₹)" : "Personal training charge (₹)",
       row ? row.pricePaise / 100 : "", "number", { required: "", min: 1, max: 1000000, step: "0.01" });
     const details = view === "plans" ? field("description", "Description", row?.description, "textarea", { required: "", maxlength: 500 }) +
+      field("benefits", "Benefits (one per line)", row?.benefits?.join("\n"), "textarea", { maxlength: 1931 }) +
       '<div class="field-row">' + price + field("durationDays", "Duration (days)", row?.durationDays, "number", { required: "", min: 1, max: 3650 }) + "</div>" :
       field("specialization", "Specialization", row?.specialization, "text", { required: "", maxlength: 120 }) +
       field("bio", "Bio", row?.bio, "textarea", { required: "", maxlength: 650 }) +
@@ -256,7 +259,10 @@ Gym.pages.admin = async function ownerSection({
           if (row?.active && !values.active && !await confirm("Deactivate " + singular + "?", "Members will no longer see this listing. Purchase and member history stays available.", "Deactivate")) return;
           values.pricePaise = Math.round(Number(values.price) * 100);
           delete values.price;
-          if (view === "plans") values.durationDays = Number(values.durationDays);
+          if (view === "plans") {
+          values.durationDays = Number(values.durationDays);
+          values.benefits = values.benefits.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        }
         }
         await busy(event.submitter, () => api(base + view + (row ? "/" + row._id : ""), { method: row ? "PUT" : "POST", body: values }));
         modal.close();
@@ -264,6 +270,27 @@ Gym.pages.admin = async function ownerSection({
         await loadList(state.page, true);
       } catch (error) { feedback(form, error.message); }
     });
+  }
+
+  function membershipHistory(row) {
+    const modal = dialog("Membership history · " + row.name, '<div data-history><div class="skeleton"></div></div>', "wide");
+    const host = $("[data-history]", modal);
+    let busy = false;
+    async function load(page) {
+      if (busy) return;
+      busy = true;
+      try {
+        const data = await api(base + "members/" + row._id + "/memberships?page=" + page);
+        host.innerHTML = Gym.membershipTable(data.items, timezone) + pagination(data, "membership-page");
+      } catch (error) {
+        host.innerHTML = empty("Unable to load membership history", error.message) + action("membership-page", "Retry", page);
+      } finally { busy = false; }
+    }
+    modal.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-action=membership-page]");
+      if (button) load(Number(button.dataset.number || button.dataset.id));
+    });
+    load(1);
   }
 
   function memberDetail(row) {
@@ -340,6 +367,7 @@ Gym.pages.admin = async function ownerSection({
     try {
       if (operation === "add" || (operation === "edit" && row)) edit(row);
       if (operation === "member" && row) memberDetail(row);
+      if (operation === "membership-history" && row) membershipHistory(row);
       if (operation === "associated" && row) associated(row);
       if (operation === "qr") await busy(button, qrDialog);
       if (operation === "page") await loadList(Number(button.dataset.number));

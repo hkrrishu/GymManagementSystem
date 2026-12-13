@@ -82,4 +82,4 @@ async function paginated(model, filter, query, sort, populate) {
   return { items, page, limit, total };
 }
 
-module.exports = { fail, text, email, phone, password, id, integer, active, imageUrl, search, paginated };
+module.exports = { fail, text, email, phone, password, id, integer, active, imageUrl, search, paging, paginated };

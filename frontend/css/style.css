@@ -448,3 +448,7 @@ input::placeholder,textarea::placeholder{color:var(--dim)}
  dialog.modal[open]::backdrop{background:transparent;backdrop-filter:none}
  .qr-plate{width:280px;background:transparent;color:#080b0a}
 }
+
+.membership-benefits{display:grid;gap:5px;margin:8px 0;color:var(--muted)}
+.membership-benefits li{display:flex;align-items:baseline;gap:7px;overflow-wrap:anywhere}
+.membership-benefits .icon{color:var(--accent)}
