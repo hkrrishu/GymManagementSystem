@@ -1,4 +1,4 @@
-const PDFDocument = require("pdfkit");
+const receipt = require("../services/paymentReceipt");
 const { CashAccount, FinanceEntry, Payment, Membership, User } = require("../models");
 const finance = require("../services/financeService");
 const { dayAt, dateKey } = require("../utils/dates");
@@ -132,24 +132,7 @@ exports.receipt = async (req, res) => {
   const [membership, member] = await Promise.all([Membership.findOne({ paymentId: entry.paymentId }), User.findById(entry.userId)]);
   if (!membership) fail(404, "Receipt not found");
   const reference = entry.reference || entry._id;
-  const number = "GP-" + entry._id;
-  const money = (value) => "INR " + (value / 100).toFixed(2);
-  res.attachment(number + ".pdf").type("application/pdf");
-  const doc = new PDFDocument({ margin: 54 });
-  doc.pipe(res);
-  doc.fillColor("#087550").fontSize(30).text("GymPulse");
-  doc.fillColor("#171f29").fontSize(20).text("Payment receipt").moveDown();
-  const details = [
-    ["Receipt number", number], ["Member", entry.memberName || member?.name || "Member"], ["Member ID", entry.userId],
-    ["Plan", membership.planName], ["Payment date", entry.date.toISOString()], ["Method", entry.method === "cash" ? "Cash" : "Cashfree"],
-    ["Amount received", money(entry.amountPaise)], ["Original price", money(membership.pricePaise)],
-    ["Balance after collection", money(entry.balanceAfter)], ["Payment reference", reference],
-    ["Membership validity (UTC)", membership.startsAt.toISOString() + " to " + membership.expiresAt.toISOString()],
-    ["Collection status", "Successful"],
-  ];
-  for (const [label, value] of details) {
-    doc.font("Helvetica-Bold").fontSize(10).text(label);
-    doc.font("Helvetica").fontSize(11).text(String(value)).moveDown(0.55);
-  }
-  doc.end();
+  const memberName = entry.memberName || member?.name || "Member";
+  res.attachment(receipt.filename(reference, memberName, entry.date)).type("application/pdf");
+  receipt.render(res, entry, membership, memberName, reference);
 };
