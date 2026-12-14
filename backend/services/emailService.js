@@ -29,7 +29,7 @@ function emailTemplate(type, user, membership, payment, actionPath) {
   if (membership) fields.push(["Plan", membership.planName], ["Starts", dayAt(membership.startsAt)], ["Expires", dayAt(membership.expiresAt)], ["Timezone", timezone]);
   if (payment) {
     fields.push(["Amount paid", money(payment.amountPaise)], ["Transaction", payment.transactionId]);
-    if (payment.method === "cash") fields.push(["Method", "Cash"], ["Balance after payment", money(payment.balanceAfter)]);
+    fields.push(["Method", payment.method === "cash" ? "Cash" : "Cashfree"]);
   }
   const rows = fields.map(([label, value]) =>
     '<tr><td style="padding:10px 0;color:#496357;border-bottom:1px solid #dce8df">' + escape(label) +

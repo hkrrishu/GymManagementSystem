@@ -74,15 +74,15 @@ exports.portal = async (req, res) => {
 };
 exports.notifications = async (req, res) => {
   await Promise.all([syncGymNotices(req.user._id), syncExpiry(req.user._id)]);
-  const userId = req.user._id;
+  const filter = { userId: req.user._id, category: { $ne: "dues" } };
   const [rows, unread] = await Promise.all([
-    paginated(Notification, { userId }, req.query, { date: -1, _id: -1 }),
-    Notification.countDocuments({ userId, readAt: null }),
+    paginated(Notification, filter, req.query, { date: -1, _id: -1 }),
+    Notification.countDocuments({ ...filter, readAt: null }),
   ]);
   res.json({ ...rows, unread });
 };
 exports.markRead = async (req, res) => {
-  const filter = { userId: req.user._id, readAt: null };
+  const filter = { userId: req.user._id, category: { $ne: "dues" }, readAt: null };
   if (req.body.reference !== undefined) filter._id = text(req.body.reference, "Notification reference", 150);
   await Notification.updateMany(filter, { readAt: new Date() });
   publish(["notifications"], req.user._id, { owners: false });

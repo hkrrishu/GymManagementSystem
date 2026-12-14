@@ -1,6 +1,7 @@
-Gym.pages.dashboard = async function memberSection({
-  $, api, content: main, route, state, signal, toast, animate, onLive, dialog: viewDialog,
-}) {
+Gym.pages.dashboard = async function memberSection(context) {
+  const {
+    $, api, content: main, route, state, signal, toast, animate, onLive, dialog: viewDialog,
+  } = context;
   const { esc, icon, date, status, empty, pageHead, field, busy, feedback, paymentTable, attendanceTable, pagination } = Gym;
   const profile = route.selected === "/profile.html";
   let timezone;
@@ -90,6 +91,7 @@ Gym.pages.dashboard = async function memberSection({
       endpoint.endsWith("/memberships") ? "membership" : "finance";
     onLive([topic], () => load(state[endpoint] || 1, false));
     await load(state[endpoint] || 1);
+    return load;
   }
 
   function editProfile(data) {
@@ -148,6 +150,7 @@ Gym.pages.dashboard = async function memberSection({
     $("#remove-photo").addEventListener("click", (event) => change("DELETE", event.currentTarget));
   }
 
+  let paymentHistory;
   const data = await api("/user/dashboard");
   timezone = data.timezone;
   if (profile) {
@@ -159,7 +162,7 @@ Gym.pages.dashboard = async function memberSection({
     attachEdit();
     attachPhoto(data.user);
     history($("#attendance-history"), "/attendance/history", attendanceTable);
-    history($("#payments"), "/user/payments", (items) => paymentTable(items, false, timezone));
+    paymentHistory = history($("#payments"), "/user/payments", (items) => paymentTable(items, false, timezone));
   } else {
     main.innerHTML = pageHead("Welcome, " + data.user.name.split(" ")[0], "Keep track of your membership and every visit.",
       '<a class="button primary" href="/attendance.html">' + icon("scan-line") + " Check in</a>") + `<div class="stack">
@@ -175,14 +178,20 @@ Gym.pages.dashboard = async function memberSection({
       <section class="panel"><div class="panel-head"><h2>Membership history</h2></div><div id="membership-history"><div class="skeleton"></div></div></section></div>`;
     history($("#membership-history"), "/user/memberships", (items) => Gym.membershipTable(items, timezone));
   }
-  main.insertAdjacentHTML("beforeend", '<section class="panel mt-3"><h2>Outstanding balances</h2><div id="member-dues"></div></section>' +
-    '<section class="panel mt-3"><h2>Cash collections and refunds</h2><div id="member-finance"></div></section>');
-  history($("#member-dues"), "/user/finance/dues", (rows) => Gym.table(["Plan", "Original price", "Balance", "Due", "Settlement"],
-    rows.map((row) => [esc(row.planName), Gym.money(row.amountPaise), Gym.money(row.outstandingPaise), date(row.dueAt, "UTC"),
-      row.outstandingPaise >= row.amountPaise ? "Unpaid" : "Partially paid"]), "No outstanding balances"));
-  history($("#member-finance"), "/user/finance/entries", (rows) => Gym.table(["Reference", "Type", "Amount", "Date", "Status", "Receipt"],
-    rows.map((row) => [esc(row._id), esc(row.type), Gym.money(row.amountPaise), date(row.date, timezone), status(row.status),
-      row.type === "collection" && row.status === "paid" ? '<a class="text-link" href="/api/user/finance/receipts/' + esc(row._id) + '">PDF receipt</a>' : "—"]), "No cash collections or refunds"));
+  const cashHost = document.createElement("div");
+  cashHost.setAttribute("aria-live", "polite");
+  $("#membership-period").parentElement.before(cashHost);
+  const renderCash = (request) => Gym.pendingCashPanel(cashHost, request, context, async () => {
+    renderCash(null);
+    if (profile) {
+      const load = await paymentHistory;
+      await load(state["/user/payments"] || 1, false);
+    } else {
+      const next = await api("/user/dashboard");
+      $("[data-recent-payments]").innerHTML = paymentTable(next.payments, false, timezone);
+    }
+  });
+  renderCash(data.pendingCash);
   if (!profile) {
     Gym.attendanceProgress({ $, api, content: main, signal, toast, onLive }, data.today);
     Gym.memberUpdates({ $, api, content: main, signal, toast, onLive, dialog: viewDialog }, timezone);
@@ -208,7 +217,10 @@ Gym.pages.dashboard = async function memberSection({
       $("[data-attendance-copy]").textContent = next.attendanceTotal ?
         "See each recorded visit on your attendance calendar." : "Your first check-in will appear here.";
     }
-    if (!profile && (topics.has("finance") || topics.has("*"))) $("[data-recent-payments]").innerHTML = paymentTable(next.payments, false, timezone);
+    if (topics.has("finance") || topics.has("*")) {
+      renderCash(next.pendingCash);
+      if (!profile) $("[data-recent-payments]").innerHTML = paymentTable(next.payments, false, timezone);
+    }
   });
   animate();
   mountAttendanceCalendar($("#member-calendar"), data.today, { api, signal, state, onLive });

@@ -14,7 +14,7 @@ Gym.pages.payment = async function paymentSection({ $, api, content: main, route
       <p role="status">${paid || result ? copy : "Ask Cashfree for the current status of this order."}</p>
       ${result ? `<dl class="detail-grid"><div><dt>Plan</dt><dd>${esc(result.planName)}</dd></div><div><dt>Amount</dt><dd>${money(result.amountPaise)}</dd></div>
       ${paid ? "<div><dt>Expires</dt><dd>" + date(result.membership.expiresAt, result.timezone) + "</dd></div>" : ""}</dl>` : ""}
-      ${paid ? '<a class="button primary" href="/dashboard.html">Go to dashboard ' + icon("arrow-right") + "</a>" :
+      ${paid ? '<a class="button primary" href="/dashboard.html">Go to dashboard ' + icon("arrow-right") + '</a> <a class="button secondary" href="/api/user/finance/receipts/' + esc(result._id) + '">Download invoice</a>' :
         '<button type="button" class="button primary" data-verify>Check status ' + icon("activity") + '</button> <a class="button secondary" href="/membership.html">Memberships</a>'}
       <div id="payment-error" class="notice mt-3" role="alert" hidden></div></section>`;
     $("[data-verify]")?.addEventListener("click", (event) => verify(event.currentTarget));

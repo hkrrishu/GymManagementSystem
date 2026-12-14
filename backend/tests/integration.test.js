@@ -134,17 +134,19 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
       payment_completion_time: now.toISOString(),
     }]);
     assert.equal((await post("/attendance/check-in", {}, ash.cookie)).status, 403);
-    assert.equal((await post("/payment/create-order", { planId: plan._id }, ash.cookie)).status, 503);
+    assert.equal((await post("/payment/create-order", { planId: plan._id, acceptTerms: true }, ash.cookie)).status, 503);
     assert.equal(await Payment.countDocuments(), 0);
     process.env.CASHFREE_CLIENT_ID = "local_checkout_fixture";
     process.env.CASHFREE_CLIENT_SECRET = randomUUID();
-    const checkout = await post("/payment/create-order", { planId: plan._id, pricePaise: 1 }, ash.cookie);
+    const checkout = await post("/payment/create-order", { planId: plan._id, pricePaise: 1, acceptTerms: true }, ash.cookie);
     assert.equal(checkout.status, 201, JSON.stringify(checkout.data));
     assert.equal(checkout.data.amountPaise, 129900);
     orderId = checkout.data.orderId;
     assert.equal(create.mock.calls[0].arguments[0].order_amount, 1299);
-    assert.equal((await post("/payment/create-order", { planId: plan._id }, ash.cookie)).data.orderId, orderId);
+    assert.equal((await post("/payment/create-order", { planId: plan._id, acceptTerms: true }, ash.cookie)).data.orderId, orderId);
     assert.equal(create.mock.callCount(), 1);
+    assert.ok((await Payment.findOne({ orderId })).termsAcceptedAt);
+    assert.equal((await post("/payment/cash", { planId: plan._id, acceptTerms: true }, ash.cookie)).status, 409);
     assert.equal((await post("/payment/status/" + orderId, {}, ishan.cookie)).status, 404);
     assert.equal((await post("/payment/status/" + orderId, {}, ash.cookie)).data.status, "pending");
     assert.equal(await Membership.countDocuments(), 0);
@@ -167,7 +169,7 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     }
     assert.equal(await Payment.countDocuments({ status: "paid" }), 1);
     assert.equal(await Membership.countDocuments(), 1);
-    assert.equal((await post("/payment/create-order", { planId: plan._id }, ash.cookie)).status, 409);
+    assert.equal((await post("/payment/create-order", { planId: plan._id, acceptTerms: true }, ash.cookie)).status, 409);
     assert.equal((await get("/admin/plans/" + plan._id + "/members", owner.cookie)).data.total, 1);
     assert.equal((await post("/payment/webhook", { type: "PAYMENT_SUCCESS_WEBHOOK" })).status, 400);
     process.env.CASHFREE_CLIENT_ID = "local_webhook_fixture";
@@ -256,7 +258,7 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
       cf_payment_id: "transaction_" + id, payment_completion_time: completed.toISOString(),
     }]);
 
-    const checkout = (planId) => post("/payment/create-order", { planId }, cookie);
+    const checkout = (planId) => post("/payment/create-order", { planId, acceptTerms: true }, cookie);
     const verify = (id) => post("/payment/status/" + id, {}, cookie);
     const initial = await checkout(plan._id);
     assert.equal(initial.status, 201);
@@ -331,96 +333,75 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.equal((await post("/attendance/check-in", {}, cookie)).status, 201);
   });
 
-  await t.test("cash dues, receipts, refund caps and financial reports", async (sub) => {
-    const { CashAccount, FinanceEntry } = require("../models");
+  await t.test("cash requests, atomic approval and invoices", async () => {
+    const { FinanceEntry } = require("../models");
     const member = await addMember({ ...regularUser, name: "=Finance Fixture", email: "finance@example.test" });
-    const memberLogin = await post("/user/login", { identifier: member.email, password: regularUser.password });
+    const { cookie } = await post("/user/login", { identifier: member.email, password: regularUser.password });
     const configured = await post("/admin/plans", { ...planFields, pricePaise: 150000 }, owner.cookie);
-    const now = new Date(Date.now() - 1000).toISOString();
-    const input = { key: randomUUID(), userId: member.id, planId: configured.data._id, amountPaise: 100000, date: now };
-    assert.equal((await post("/admin/finance/cash", input, memberLogin.cookie)).status, 403);
-    const [cash, retry] = await Promise.all(Array.from({ length: 2 }, () => post("/admin/finance/cash", input, owner.cookie)));
-    assert.equal(cash.status, 201, JSON.stringify(cash.data));
-    assert.equal(cash.data._id, retry.data._id);
-    const account = cash.data.paymentId;
-    assert.equal((await get("/user/finance/dues", memberLogin.cookie)).data.balance, 50000);
-    assert.equal((await get("/attendance/eligibility", memberLogin.cookie)).data.eligible, true);
-    assert.equal((await post("/admin/finance/cash", { ...input, key: randomUUID() }, owner.cookie)).status, 409);
-    const collect = (value, reference = randomUUID()) => post("/admin/finance/accounts/" + account + "/collect",
-      { key: reference, amountPaise: value, date: now }, owner.cookie);
-    assert.equal((await collect(-1)).status, 400);
-    const pair = await Promise.all([collect(50000), collect(50000)]);
-    assert.deepEqual(pair.map((row) => row.status).sort(), [201, 409]);
-    assert.equal(await Membership.countDocuments({ userId: member._id }), 1);
-    assert.equal((await CashAccount.findById(account)).outstandingPaise, 0);
-    const issue = (value, options = {}) => post("/admin/finance/accounts/" + account + "/refund", {
-      key: randomUUID(), collectionId: cash.data._id, amountPaise: value, date: now,
-      note: "Member request", chargeDecision: "due", accessDecision: "keep", ...options,
-    }, owner.cookie);
-    assert.equal((await issue(20000)).status, 201);
-    assert.equal((await issue(80001)).status, 409);
-    assert.equal((await get("/attendance/eligibility", memberLogin.cookie)).data.eligible, true);
-    assert.equal((await issue(80000, { chargeDecision: "reduce", accessDecision: "revoke" })).status, 201);
-    assert.equal((await get("/attendance/eligibility", memberLogin.cookie)).data.eligible, false);
-    const recorded = await FinanceEntry.findById(cash.data._id);
-    assert.equal(recorded.balanceAfter, 50000);
-    assert.equal(recorded.amountPaise, 100000);
+    const input = { planId: configured.data._id, amountPaise: 1, acceptTerms: true };
+    const queue = "/admin/members/cash-requests";
+    const dashboardRevenue = async () => (await get("/admin/dashboard", owner.cookie)).data.revenuePaise;
+    const baseline = await dashboardRevenue();
+    const requestCash = () => post("/payment/cash", input, cookie);
 
-    const pdf = (cookie) => fetch(host + "/api/user/finance/receipts/" + cash.data._id, { headers: { Cookie: cookie } });
-    const response = await pdf(memberLogin.cookie);
+    assert.equal((await post("/payment/cash", { ...input, acceptTerms: false }, cookie)).status, 400);
+    assert.equal((await post("/payment/create-order", { planId: input.planId }, cookie)).status, 400);
+    assert.equal((await get(queue, cookie)).status, 403);
+    const requests = await Promise.all([requestCash(), requestCash()]);
+    assert.deepEqual(requests.map((row) => row.status).sort(), [201, 409]);
+    const { _id } = requests.find((row) => row.status === 201).data;
+    assert.equal((await get(queue, owner.cookie)).data.total, 1);
+    assert.equal((await get("/user/dashboard", cookie)).data.pendingCash.amountPaise, 150000);
+    assert.equal((await post("/payment/create-order", input, cookie)).status, 409);
+    assert.equal(await Membership.countDocuments({ userId: member._id }), 0);
+    const pdf = (session, reference = _id) =>
+      fetch(host + "/api/user/finance/receipts/" + reference, { headers: { Cookie: session } });
+    assert.equal((await pdf(cookie)).status, 404);
+    assert.equal((await remove("/payment/cash/" + _id, cookie)).status, 200);
+    assert.equal((await post(queue + "/" + _id + "/approve", { receivedInFull: true }, owner.cookie)).status, 409);
+
+    const rejected = await requestCash();
+    assert.equal((await post(queue + "/" + rejected.data._id + "/reject", {}, owner.cookie)).data.status, "rejected");
+    assert.equal(await dashboardRevenue(), baseline);
+
+    const purchase = await requestCash();
+    const approve = (receivedInFull) => post(queue + "/" + purchase.data._id + "/approve", { receivedInFull }, owner.cookie);
+    assert.equal((await approve(false)).status, 400);
+    const approvals = await Promise.all([approve(true), approve(true)]);
+    assert.deepEqual(approvals.map((row) => row.status).sort(), [200, 409]);
+    const membership = await Membership.findOne({ userId: member._id });
+    assert.equal(membership.pricePaise, 150000);
+    assert.equal(await Membership.countDocuments({ userId: member._id }), 1);
+    assert.ok((await Payment.findById(purchase.data._id)).termsAcceptedAt);
+    assert.equal((await get("/attendance/eligibility", cookie)).data.eligible, true);
+    assert.equal(await dashboardRevenue(), baseline + 150000);
+    const response = await pdf(cookie, purchase.data._id);
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type"), /application\/pdf/);
     assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
-    assert.equal((await pdf(owner.cookie)).status, 200);
-    const otherLogin = await post("/user/login", { identifier: secondUser.email, password: secondUser.password });
-    assert.equal((await pdf(otherLogin.cookie)).status, 404);
+    assert.equal((await pdf(owner.cookie, purchase.data._id)).status, 200);
+    const other = await post("/user/login", { identifier: secondUser.email, password: secondUser.password });
+    assert.equal((await pdf(other.cookie, purchase.data._id)).status, 404);
 
-    const other = await addMember({ ...regularUser, email: "unpaid@example.test" });
-    assert.equal((await post("/admin/finance/cash", { ...input, userId: other.id, key: randomUUID(), amountPaise: 0 }, owner.cookie)).status, 201);
-    const report = await get("/admin/finance/report?method=cash&status=paid", owner.cookie);
-    assert.equal(report.status, 200, JSON.stringify(report.data));
-    assert.equal(report.data.days.filter((row) => row._id.type === "collection").reduce((n, row) => n + row.amount, 0), 150000);
-    assert.equal(report.data.days.filter((row) => row._id.type === "refund").reduce((n, row) => n + row.amount, 0), 100000);
-    const csv = await fetch(host + "/api/admin/finance/export?method=cash", { headers: { Cookie: owner.cookie } });
+    const expiry = new Date(Date.now() + 2 * 86400000);
+    await Membership.updateOne({ _id: membership._id }, { expiresAt: expiry });
+    const renewal = await requestCash();
+    const pending = (await get("/user/dashboard", cookie)).data;
+    assert.equal(pending.membership.expiresAt, expiry.toISOString());
+    assert.equal(pending.upcoming, null);
+    const renewed = await post(queue + "/" + renewal.data._id + "/approve", { receivedInFull: true }, owner.cookie);
+    assert.equal(renewed.data.membership.startsAt, expiry.toISOString());
+
+    const legacy = await FinanceEntry.create({
+      _id: randomUUID(), paymentId: membership.paymentId, membershipId: membership._id, userId: member._id,
+      ownerId: owner.data.user._id, method: "cash", status: "paid", type: "refund", amountPaise: 10000,
+      date: new Date(), fingerprint: "historical-fixture",
+    });
+    assert.equal(await dashboardRevenue(), baseline + 290000);
+    assert.ok(await FinanceEntry.exists({ _id: legacy._id }));
+    const csv = await fetch(host + "/api/admin/finance/export?status=paid", { headers: { Cookie: owner.cookie } });
     assert.equal(csv.status, 200);
     assert.match(await csv.text(), /"'=Finance Fixture"/);
-
-    const payment = await Payment.findOne({ status: "paid" });
-    let providerStatus = "PENDING";
-    let refundId;
-    sub.mock.method(cashfree, "fetchRefund", async (order, refund) => {
-      if (!refundId) throw Object.assign(new Error("Not found"), { response: { status: 404 } });
-      return { refund_id: refund, order_id: order, refund_status: providerStatus, refund_currency: "INR",
-        refund_amount: 100, processed_at: now, cf_refund_id: "provider-ref" };
-    });
-    sub.mock.method(cashfree, "createRefund", async (order, refund) => {
-      refundId = refund.refund_id;
-      return { refund_status: "SUCCESS" };
-    });
-    const online = await post("/admin/finance/accounts/" + payment.id + "/refund", {
-      key: randomUUID(), amountPaise: 10000, note: "Refund request", chargeDecision: "reduce", accessDecision: "keep",
-    }, owner.cookie);
-    assert.equal(online.status, 201, JSON.stringify(online.data));
-    assert.equal(online.data.status, "pending");
-    providerStatus = "FAILED";
-    assert.equal((await post("/admin/finance/refunds/" + online.data._id + "/verify", {}, owner.cookie)).data.status, "failed");
-    refundId = undefined;
-    providerStatus = "PENDING";
-    const done = await post("/admin/finance/accounts/" + payment.id + "/refund", {
-      key: randomUUID(), amountPaise: 10000, note: "Refund request", chargeDecision: "due", accessDecision: "keep",
-    }, owner.cookie);
-    assert.equal(done.data.status, "pending");
-    assert.equal((await Payment.findById(payment.id)).outstandingPaise || 0, 0);
-    providerStatus = "SUCCESS";
-    const verifications = await Promise.all(Array.from({ length: 2 }, () =>
-      post("/admin/finance/refunds/" + done.data._id + "/verify", {}, owner.cookie)));
-    assert.ok(verifications.every((reply) => reply.data.status === "paid"));
-    assert.equal((await Payment.findById(payment.id)).outstandingPaise, 10000);
-    const fullMember = await addMember({ ...regularUser, email: "fully-paid@example.test" });
-    const full = await post("/admin/finance/cash", { ...input, key: randomUUID(), userId: fullMember.id, amountPaise: 150000 }, owner.cookie);
-    assert.equal(full.status, 201);
-    assert.equal(full.data.balanceAfter, 0);
-    assert.equal(await Membership.countDocuments({ userId: fullMember.id }), 1);
   });
 
   await t.test("password reset, private profile, photo validation and membership card", async (sub) => {
@@ -534,8 +515,8 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.equal((await get("/admin/analytics?from=invalid", owner.cookie)).status, 400);
     const result = await get("/admin/analytics", owner.cookie);
     assert.equal(result.status, 200, JSON.stringify(result.data));
-    assert.equal(result.data.finance.net, result.data.finance.gross - result.data.finance.refunds);
-    assert.ok(result.data.members.registered > 0);
+    assert.equal(result.data.totalRevenuePaise, result.data.revenueTrend.reduce((sum, row) => sum + row.amountPaise, 0));
+    assert.ok(result.data.activeMemberships > 0);
     const headers = { Cookie: owner.cookie };
     const csv = await fetch(host + "/api/admin/reports/members?format=csv", { headers });
     assert.equal(csv.status, 200);
@@ -544,11 +525,10 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.equal(file.status, 200);
     assert.match(file.headers.get("content-disposition"), /GymPulse_analytics_.*xlsx/);
     assert.equal(Buffer.from(await file.arrayBuffer()).subarray(0, 2).toString(), "PK");
-    const finance = await get("/admin/analytics?grouping=weekly&method=cash", owner.cookie);
+    const finance = await get("/admin/analytics?grouping=weekly", owner.cookie);
     assert.equal(finance.status, 200);
-    assert.equal(finance.data.finance.gross, finance.data.finance.cash);
-    assert.equal(finance.data.finance.cashfree, 0);
-    for (const kind of ["members", "memberships", "attendance", "payments", "dues", "analytics"]) {
+    assert.equal(finance.data.totalRevenuePaise, result.data.totalRevenuePaise);
+    for (const kind of ["members", "memberships", "attendance", "payments", "analytics"]) {
       assert.equal((await get("/admin/reports/" + kind + "?format=preview", owner.cookie)).status, 200, kind);
     }
   });

@@ -14,13 +14,14 @@
     return cashfreeScript;
   }
 
-  Gym.pages.catalogue = async function catalogueSection({
-    $, api, content: main, route, user, state, signal: viewSignal, toast, dialog, errorPanel, animate,
-  }) {
-    const { icon, esc, loginUrl, pageHead, empty, planCard, trainerCard, pagination, busy } = Gym;
+  Gym.pages.catalogue = async function catalogueSection(context) {
+    const { $, api, content: main, route, user, state, signal: viewSignal, toast, dialog, errorPanel, animate, onLive } = context;
+    const { icon, esc, loginUrl, pageHead, empty, planCard, trainerCard, pagination, busy, feedback } = Gym;
     const path = route.selected;
     const trainers = path === "/trainers.html";
     let membership;
+    let pendingCash;
+    let paymentTerms;
     let request;
     const requested = new Set();
 
@@ -29,6 +30,7 @@
       if (!user) return '<a class="button secondary" href="' + loginUrl(path) + '">Log in to ' + (trainers ? "register interest" : "join") + " " + icon("arrow-right") + "</a>";
       if (user.role !== "user") return "";
       if (trainers && requested.has(item._id)) return '<span class="status requested">' + icon("check") + " Interest recorded</span>";
+      if (!trainers && pendingCash) return '<a class="button secondary" href="#pending-cash">View cash request</a>';
       if (!trainers && membership && !membership.allowed) return '<a class="button secondary" href="/dashboard.html">View my membership ' + icon("arrow-right") + "</a>";
       return '<button type="button" class="button primary" data-item="' + item._id + '">' + label + " " + icon("arrow-right") + "</button>";
     }
@@ -58,13 +60,35 @@
     if (user?.role === "user") {
       const overview = await api("/user/dashboard");
       membership = overview.renewal;
+      pendingCash = overview.pendingCash;
+      paymentTerms = overview.paymentTerms;
       for (const row of overview.trainings) if (row.status === "requested" && row.trainerId) requested.add(String(row.trainerId._id));
     }
     const title = trainers ? "Find your trainer" : "Find your membership";
     const description = trainers ? "Explore coaches by specialization and tell the gym who you’d like to train with." :
       "Browse active plans and see what each membership includes.";
     main.innerHTML = pageHead(title, description) +
-      '<div id="catalogue" class="catalog-grid" aria-live="polite"></div><div id="catalogue-paging"></div>';
+      '<div id="pending-cash" aria-live="polite"></div><div id="catalogue" class="catalog-grid" aria-live="polite"></div><div id="catalogue-paging"></div>';
+    function drawPending() {
+      Gym.pendingCashPanel($("#pending-cash"), pendingCash, context, async () => {
+        pendingCash = null;
+        drawPending();
+        await load(state.page || 1);
+      });
+    }
+    if (!trainers && user?.role === "user") {
+      drawPending();
+      onLive(["finance", "membership"], async () => {
+        const overview = await api("/user/dashboard");
+        const changed = pendingCash?._id !== overview.pendingCash?._id || membership.allowed !== overview.renewal.allowed;
+        pendingCash = overview.pendingCash;
+        membership = overview.renewal;
+        if (changed) {
+          drawPending();
+          await load(state.page || 1);
+        }
+      });
+    }
     main.addEventListener("click", async (event) => {
       const page = event.target.closest("[data-action=catalogue-page]");
       if (page) {
@@ -92,12 +116,40 @@
             } catch (error) { toast(error.message, "error"); }
           });
         } else {
-          await busy(item, async () => {
-            const checkout = await loadCashfree();
-            const order = await api("/payment/create-order", { method: "POST", body: { planId: id } });
-            viewSignal.throwIfAborted();
-            const result = await checkout({ mode: order.mode }).checkout({ paymentSessionId: order.paymentSessionId, redirectTarget: "_self" });
-            if (result?.error) throw new Error(result.error.message || "Cashfree could not open checkout");
+          const card = item.closest(".catalog-card");
+          const modal = dialog($("h2", card).textContent, `<form class="stack">
+            <p class="card-price">${esc($(".card-price", card).textContent)}</p>
+            <label class="check-field"><input type="checkbox" name="acceptTerms" required> <span>I acknowledge that ${esc(paymentTerms.charAt(0).toLowerCase() + paymentTerms.slice(1))}</span></label>
+            <div class="form-feedback" data-feedback role="alert" hidden></div>
+            <div class="form-actions"><button class="button primary" value="online">Pay Online</button>
+            <button class="button secondary" value="cash">Pay Cash</button></div></form>`);
+          const form = $("form", modal);
+          let submitting = false;
+          form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (submitting) return;
+            submitting = true;
+            feedback(form);
+            const submitter = event.submitter || $("button", form);
+            try {
+              await busy(submitter, async () => {
+                const body = { planId: id, acceptTerms: form.elements.acceptTerms.checked };
+                if (submitter.value === "cash") {
+                  pendingCash = await api("/payment/cash", { method: "POST", body });
+                  modal.close();
+                  drawPending();
+                  $("#pending-cash").scrollIntoView({ block: "nearest" });
+                  await load(state.page || 1);
+                  return;
+                }
+                const checkout = await loadCashfree();
+                const order = await api("/payment/create-order", { method: "POST", body });
+                viewSignal.throwIfAborted();
+                const result = await checkout({ mode: order.mode }).checkout({ paymentSessionId: order.paymentSessionId, redirectTarget: "_self" });
+                if (result?.error) throw new Error(result.error.message || "Cashfree could not open checkout");
+              });
+            } catch (error) { if (!viewSignal.aborted) feedback(form, error.message); }
+            finally { submitting = false; }
           });
         }
       } catch (error) {

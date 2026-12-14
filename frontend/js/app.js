@@ -199,7 +199,7 @@
   }
 
   function status(value) {
-    const labels = { unpaid: "Unpaid", revoked: "Revoked", none: "No membership", active: "Active", expiring: "Expiring", expired: "Expired", pending: "Pending",
+    const labels = { revoked: "Revoked", none: "No membership", active: "Active", expiring: "Expiring", expired: "Expired", pending: "Pending", "pending-cash": "Awaiting approval",
       paid: "Paid", failed: "Failed", inactive: "Deactivated", cancelled: "Cancelled", upcoming: "Upcoming",
       requested: "Interest recorded", purchased: "Purchased", open: "Open", reviewed: "Reviewed", "in-progress": "In progress",
       resolved: "Resolved", closed: "Closed", approved: "Approved", rejected: "Rejected", completed: "Completed" };
@@ -295,14 +295,36 @@
   }
 
   function paymentTable(items, owner = false, timezone = "Asia/Kolkata", showLinks = !owner) {
-    const headings = [...(owner ? ["Member"] : []), "Service", "Amount", "Date", "Transaction", "Status", ...(showLinks ? ["Details"] : [])];
-    const rows = items.map((item) => [
-      ...(owner ? [esc(item.userId?.name || "Member")] : []), esc(item.planName), money(item.amountPaise),
-      date(item.paidAt || item.createdAt, timezone), esc(item.transactionId || item.orderId), status(item.status),
-      ...(showLinks ? ['<a class="text-link" href="/payment-success.html?order_id=' + encodeURIComponent(item.orderId) + '">' +
-        (item.status === "paid" ? "Receipt" : "Check status") + "</a>" + (item.status === "paid" ? ' <a class="text-link" href="/api/user/finance/receipts/' + esc(item._id) + '">PDF receipt</a>' : "")] : []),
-    ]);
+    const headings = [...(owner ? ["Member"] : []), "Plan", "Method", "Amount", "Date", "Reference", "Status", ...(showLinks ? ["Details"] : [])];
+    const rows = items.map((item) => {
+      const cash = item.method === "cash";
+      let link = "—";
+      if (item.status === "paid" && item.membershipId) link = '<a class="text-link" href="/api/user/finance/receipts/' + esc(item._id) + '">Invoice</a>';
+      else if (!owner && !cash && item.orderId && item.status !== "paid") link = '<a class="text-link" href="/payment-success.html?order_id=' + encodeURIComponent(item.orderId) + '">Check status</a>';
+      return [
+        ...(owner ? [esc(item.memberName || item.userId?.name || "Member")] : []), esc(item.planName), cash ? "Cash" : "Cashfree", money(item.amountPaise),
+        date(item.paidAt || item.createdAt, timezone), esc(item.reference || item.transactionId || item.orderId),
+        status(cash && item.status === "pending" ? "pending-cash" : item.status), ...(showLinks ? [link] : []),
+      ];
+    });
     return table(headings, rows, "No payments yet");
+  }
+
+  function pendingCashPanel(host, request, { api, confirm, toast }, onCancel) {
+    host.hidden = !request;
+    host.innerHTML = request ? `<section class="panel mb-3"><div class="panel-head"><h2>Cash payment request</h2>${status("pending-cash")}</div>
+      <p><strong>${esc(request.planName)} · ${money(request.amountPaise)}</strong></p>
+      <p class="muted">Pay the full amount at the gym. Your selected membership will be confirmed once the owner approves payment.</p>
+      <button type="button" class="button secondary mt-3">Cancel request</button></section>` : "";
+    $("button", host)?.addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      if (!await confirm("Cancel this cash request?", "You can choose a membership again after cancelling.", "Cancel request")) return;
+      try {
+        await busy(button, () => api("/payment/cash/" + request._id, { method: "DELETE" }));
+        toast("Cash request cancelled");
+        await onCancel();
+      } catch (error) { toast(error.message, "error"); }
+    });
   }
 
   function attendanceTable(items, timezone = "Asia/Kolkata") {
@@ -369,5 +391,5 @@
   footer();
   setIcons();
   window.Gym = { $, all, esc, icon, reduced, money, date, time, dateKey, api, session, home, nextPath, loginUrl, workspace, toggleWorkspace, initials, avatar, ownerSections, memberSections, pages: {},
-    toast, busy, feedback, validatePassword, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, benefitsList, membershipTable, paymentTable, attendanceTable, errorPanel };
+    toast, busy, feedback, validatePassword, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, benefitsList, membershipTable, paymentTable, pendingCashPanel, attendanceTable, errorPanel };
 })();

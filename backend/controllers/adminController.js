@@ -3,6 +3,7 @@ const users = require("./userController");
 const { dayAt, shiftDay, activeAt, membershipStatus } = require("../utils/dates");
 const { timezone } = require("../utils/config");
 const validate = require("../utils/validation");
+const { paymentRows, paymentHistory, statuses } = require("../services/financeService");
 
 exports.members = async (req, res) => {
   const filter = { role: "user" };
@@ -33,7 +34,7 @@ exports.member = async (req, res) => {
   const [overview, attendance, payments, trainings] = await Promise.all([
     users.memberOverview(user),
     validate.paginated(Attendance, { userId: user._id }, { page: req.query.attendancePage }, { checkedInAt: -1, _id: -1 }),
-    validate.paginated(Payment, { userId: user._id }, { page: req.query.paymentPage }, { createdAt: -1, _id: -1 }),
+    paymentHistory({ page: req.query.paymentPage }, { userId: user._id }),
     validate.paginated(PersonalTraining, { userId: user._id }, { page: req.query.trainingPage }, { createdAt: -1, _id: -1 }, { path: "trainerId", select: "name specialization imageUrl active" }),
   ]);
   res.json({ ...overview, attendance, paymentHistory: payments, trainingHistory: trainings });
@@ -60,15 +61,15 @@ exports.deactivateMember = async (req, res) => {
 exports.payments = async (req, res) => {
   const filter = {};
   if (req.query.status) {
-    if (!["pending", "paid", "failed", "cancelled"].includes(req.query.status)) validate.fail(400, "Unknown payment status");
+    if (!statuses.includes(req.query.status)) validate.fail(400, "Unknown payment status");
     filter.status = req.query.status;
   }
   if (req.query.q) {
     const pattern = validate.search(req.query.q);
     const ids = await User.find({ role: "user", $or: [{ name: pattern }, { email: pattern }] }).distinct("_id");
-    filter.$or = [{ userId: { $in: ids } }, { orderId: pattern }, { transactionId: pattern }, { planName: pattern }];
+    filter.$or = [{ userId: { $in: ids } }, { orderId: pattern }, { reference: pattern }, { planName: pattern }];
   }
-  res.json(await validate.paginated(Payment, filter, req.query, { createdAt: -1, _id: -1 }, { path: "userId", select: "name email" }));
+  res.json(await paymentHistory(req.query, {}, [{ $match: filter }]));
 };
 
 exports.dashboard = async (req, res) => {
@@ -80,7 +81,7 @@ exports.dashboard = async (req, res) => {
     anchor.setUTCMonth(anchor.getUTCMonth() - 5 + index);
     return anchor.toISOString().slice(0, 7);
   });
-  const monthKey = { $dateToString: { format: "%Y-%m", date: "$paidAt", timezone } };
+  const monthKey = { $dateToString: { format: "%Y-%m", date: "$date", timezone } };
   const [totalMembers, membershipStats, attendanceToday, revenueStats, attendanceTrend, recentMembers, recentCheckIns, recentPayments] =
     await Promise.all([
       User.countDocuments({ role: "user" }),
@@ -102,11 +103,11 @@ exports.dashboard = async (req, res) => {
       ]),
       Attendance.countDocuments({ attendanceDate: today }),
       Payment.aggregate([
-        { $match: { status: "paid" } },
+        ...paymentRows({ payments: { status: "paid" }, adjustments: true }),
         { $facet: {
           total: [{ $group: { _id: null, sum: { $sum: "$amountPaise" } } }],
           trend: [
-            { $match: { paidAt: { $gte: new Date(lastSixMonths[0] + "-01T00:00:00+14:00") } } },
+            { $match: { date: { $gte: new Date(lastSixMonths[0] + "-01T00:00:00+14:00") } } },
             { $group: { _id: monthKey, value: { $sum: "$amountPaise" } } },
           ],
         } },
@@ -117,14 +118,14 @@ exports.dashboard = async (req, res) => {
       ]),
       User.find({ role: "user" }).select("name email active createdAt").sort({ createdAt: -1 }).limit(5).lean(),
       Attendance.find({}).populate("userId", "name").sort({ checkedInAt: -1 }).limit(5).lean(),
-      Payment.find({}).populate("userId", "name").sort({ createdAt: -1 }).limit(5).lean(),
+      paymentHistory({ limit: 5 }),
     ]);
   const memberships = membershipStats[0];
   const revenue = revenueStats[0];
   res.json({
     today, timezone, totalMembers, attendanceToday, activeMembers: memberships.active[0]?.count || 0,
     expiredMembers: memberships.expired[0]?.count || 0, revenuePaise: revenue.total[0]?.sum || 0,
-    distribution: memberships.distribution, recentMembers, recentCheckIns, recentPayments,
+    distribution: memberships.distribution, recentMembers, recentCheckIns, recentPayments: recentPayments.items,
     revenueTrend: lastSixMonths.map((label) => ({ label, value: revenue.trend.find((row) => row._id === label)?.value || 0 })),
     attendanceTrend: Array.from({ length: 7 }, (_, i) => {
       const label = shiftDay(since, i);

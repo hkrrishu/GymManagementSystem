@@ -5,5 +5,7 @@ const member = require("../middleware/isMember");
 const rate = require("../middleware/rateLimit");
 router.post("/webhook", ctrl.webhook);
 router.post("/create-order", auth, member, rate("checkout", 15, 900), ctrl.createOrder);
+router.post("/cash", auth, member, rate("cash-request", 15, 900), ctrl.requestCash);
+router.delete("/cash/:id", auth, member, ctrl.cancelCash);
 router.post("/status/:orderId", auth, member, rate("payment-status", 40, 900), ctrl.status);
 module.exports = router;

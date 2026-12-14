@@ -8,82 +8,84 @@ Gym.analyticsSection = async function ({ $, api, content, state, signal, toast, 
   signal.addEventListener("abort", destroy, { once: true });
   const options = (name, title, values) => '<label class="field"><span>' + title + '</span><select name="' + name + '">' +
     values.map(([value, text]) => '<option value="' + value + '">' + text + '</option>').join("") + '</select></label>';
-  content.innerHTML = pageHead("Analytics", "Collections, membership and attendance trends") +
-    '<section class="panel stack"><form id="analytics-filters" class="toolbar">' +
+  content.innerHTML = pageHead("Analytics", "Track gym revenue, membership and attendance.") +
+    '<div class="stack"><form id="analytics-filters" class="panel toolbar">' +
     field("from", "From", state.from || "", "date") + field("to", "To", state.to || "", "date") +
-    options("grouping", "Grouping", [["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"], ["yearly", "Yearly"]]) +
-    options("method", "Payment method", [["", "All methods"], ["cash", "Cash"], ["cashfree", "Cashfree"]]) +
-    '<button class="button primary">Apply filters</button></form><div id="analytics-results"></div></section>' +
-    '<section class="panel stack mt-3"><h2>Reports and exports</h2><form id="analytics-export" class="toolbar">' +
-    options("type", "Report", ["analytics", "members", "memberships", "payments", "dues", "attendance"].map((key) => [key, key[0].toUpperCase() + key.slice(1)])) +
+    options("grouping", "Group trends by", [["daily", "Day"], ["weekly", "Week"], ["monthly", "Month"], ["yearly", "Year"]]) +
+    '<button class="button primary">Apply filters</button></form><div id="analytics-results" aria-live="polite"></div>' +
+    '<details class="panel"><summary>Reports and exports</summary><form id="analytics-export" class="toolbar mt-3">' +
+    options("type", "Report", ["analytics", "members", "memberships", "payments", "attendance"].map((key) => [key, key[0].toUpperCase() + key.slice(1)])) +
     field("q", "Member name or email", "", "search") +
-    options("status", "Status (where applicable)", [["", "All"], ["active", "Active account"], ["inactive", "Inactive account"], ["current", "Current membership"], ["expired", "Expired membership"], ["paid", "Successful transaction"], ["pending", "Pending transaction"], ["failed", "Failed transaction"]]) +
+    options("status", "Status", [["", "All"], ["active", "Active account"], ["inactive", "Inactive account"], ["current", "Current membership"], ["expired", "Expired membership"], ["paid", "Paid"], ["pending", "Pending"], ["failed", "Failed"], ["cancelled", "Cancelled"], ["rejected", "Rejected"]]) +
     '<a data-file="csv" class="button secondary">Download CSV</a><a data-file="xlsx" class="button secondary">Download XLSX</a>' +
-    '<button class="button secondary" type="button" data-print-report>Print report</button></form></section>';
+    '<button class="button secondary" type="button" data-print-report>Print report</button></form></details></div>';
   const filters = $("#analytics-filters", content);
   const exports = $("#analytics-export", content);
-  for (const key of ["grouping", "method"]) filters.elements[key].value = state[key] || filters.elements[key].value;
+  const statuses = { members: ["active", "inactive"], memberships: ["current", "expired"], payments: ["paid", "pending", "failed", "cancelled", "rejected"] };
+  filters.elements.grouping.value = state.grouping || "daily";
   function params() {
     return Object.fromEntries([...new FormData(filters)].filter(([, value]) => value));
   }
   function exportUrl(format) {
     const { type, q, status } = Object.fromEntries(new FormData(exports));
-    const selected = { ...(data ? { from: data.from, to: data.to, grouping: data.grouping, method: state.method } : params()), format };
+    const selected = { ...(data ? { from: data.from, to: data.to, grouping: data.grouping } : params()), format };
     if (q) selected.q = q;
-    if (status && ((type === "payments" && ["paid", "pending", "failed"].includes(status)) ||
-        (type === "members" && ["active", "inactive"].includes(status)) ||
-        (type === "memberships" && ["current", "expired"].includes(status)))) selected.status = status;
+    if (statuses[type]?.includes(status)) selected.status = status;
     return base + type + "?" + new URLSearchParams(Object.entries(selected).filter(([, value]) => value));
   }
   const links = () => {
     const type = exports.elements.type.value;
     exports.elements.q.disabled = type === "analytics";
-    const allowed = { members: ["active", "inactive"], memberships: ["current", "expired"], payments: ["paid", "pending", "failed"] };
-    const options = allowed[type] || [];
+    const options = statuses[type] || [];
     const status = exports.elements.status;
     if (!options.includes(status.value)) status.value = "";
     status.disabled = !options.length;
     for (const option of status.options) option.hidden = option.value !== "" && !options.includes(option.value);
     for (const link of Gym.all("[data-file]", exports)) link.href = exportUrl(link.dataset.file);
   };
-  function chart(id, labels, datasets) {
-    if (!window.Chart) return;
+  function chart(id, title, rows, value, format, type) {
+    const canvas = $("#" + id, content);
+    if (!canvas || !window.Chart) return;
     const styles = getComputedStyle(document.documentElement);
     const muted = styles.getPropertyValue("--muted").trim();
     const line = styles.getPropertyValue("--line").trim();
-    charts.push(new Chart($("#" + id, content), { type: "bar", data: { labels, datasets }, options: {
-      responsive: true, maintainAspectRatio: false, animation: !Gym.reduced.matches,
-      scales: { x: { ticks: { color: muted }, grid: { display: false } }, y: { ticks: { color: muted }, grid: { color: line } } },
-      plugins: { legend: { labels: { color: muted } } },
-    } }));
+    const accent = styles.getPropertyValue("--accent").trim();
+    charts.push(new Chart(canvas, {
+      type,
+      data: { labels: rows.map((row) => row._id), datasets: [{
+        label: title, data: rows.map(value), borderColor: accent,
+        backgroundColor: type === "line" ? styles.getPropertyValue("--accent-bg").trim() : accent,
+        fill: type === "line", tension: .25, borderRadius: 4,
+      }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: !Gym.reduced.matches,
+        scales: { x: { ticks: { color: muted }, grid: { display: false } },
+          y: { beginAtZero: true, ticks: { color: muted, callback: format }, grid: { color: line } } },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (point) => format(point.raw) } } },
+      },
+    }));
   }
   function draw(result) {
-    const { finance, members, attendance } = result;
+    const { renewal, retention, revenueTrend, attendanceTrend } = result;
     const rate = (numerator, denominator) => denominator ? (100 * numerator / denominator).toFixed(1) + "%" : "—";
-    const contactTable = (rows) => table(["Member", "Plan", "Expiry", "Last seen"], rows.map((row) =>
-      [esc(row.name), esc(row.plan), Gym.date(row.expiry, result.timezone), row.lastVisit ? Gym.dateKey(row.lastVisit) : "—"]), "No matching members");
-    $("#analytics-results", content).innerHTML = '<div class="stack"><p class="muted">' + esc(result.from) + ' to ' + esc(result.to) +
-      '</p><div class="metrics">' + [
-        ["Gross collections", money(finance.gross)], ["Completed refunds", money(finance.refunds)], ["Net collections", money(finance.net)],
-        ["Outstanding dues", money(finance.outstanding)], ["Cashfree", money(finance.cashfree)], ["Cash", money(finance.cash)],
-        ["Previous period net", money(finance.previous.net)], ["Net change", money(finance.net - finance.previous.net)], ["Registered members", members.registered],
-        ["Active memberships", members.active], ["Expired memberships", members.expired], ["Inactive accounts", members.inactiveAccounts],
-        ["On-time renewals", rate(members.renewed, members.eligibleExpiries)], ["30-day retention", rate(members.retained, members.mature)],
-      ].map(([name, value]) => '<article class="panel metric"><span>' + name + '</span><strong>' + esc(value) + '</strong></article>').join("") +
-      '</div><div class="columns">' + [["finance", "Collections and refunds"], ["growth", "New members"], ["visits", "Attendance trend"], ["hours", "Busiest gym hours"]]
-        .map(([id, title]) => '<div class="panel"><h3>' + title + '</h3><div class="chart-wrap"><canvas id="report-' + id + '"></canvas></div></div>').join("") +
-      '</div><h3>Collections by plan</h3>' + table(["Plan", "Gross"], finance.plans.map((row) => [esc(row._id), money(row.gross)]), "No successful collections") +
-      '<h3>Popular plans</h3>' + table(["Plan", "Active members"], members.popular.map((row) => [esc(row._id), row.count]), "No active plans") +
-      '<h3>Expiring within seven days</h3>' + contactTable(members.expiring) +
-      '<h3>Active members with no recent attendance</h3>' + contactTable(members.inactivity) + '</div>';
-    const collection = finance.trend;
-    chart("report-finance", collection.map((row) => row._id), [
-      { label: "Gross INR", data: collection.map((row) => row.gross / 100), backgroundColor: "#1fce7e" },
-      { label: "Refunds INR", data: collection.map((row) => row.refunds / 100), backgroundColor: "#ffa028" },
-    ]);
-    for (const [id, rows, label] of [["growth", members.growth, "Registrations"], ["visits", attendance.trend, "Check-ins"], ["hours", attendance.hours, "Check-ins by gym-local hour"]]) {
-      chart("report-" + id, rows.map((row) => row._id), [{ label, data: rows.map((row) => row.count), backgroundColor: "#1fce7e" }]);
-    }
+    const trend = (id, title, rows, format) => '<section class="panel stack"><h2>' + title + '</h2>' +
+      (rows.length ? '<div class="chart-wrap"><canvas id="' + id + '" role="img" aria-label="' + title + '"></canvas></div>' +
+        '<details><summary>View chart data</summary>' + table(["Period", "Total"], rows.map((row) =>
+          [esc(row._id), esc(format(row))])) + '</details>' : empty("No activity in this period")) + '</section>';
+    $("#analytics-results", content).innerHTML = '<div class="stack"><div class="metrics analytics-metrics">' + [
+      ["Total revenue", money(result.totalRevenuePaise)], ["Active memberships", result.activeMemberships],
+      ["New members", result.newMembers], ["Renewal rate", rate(renewal.renewed, renewal.eligible)],
+    ].map(([name, value]) => '<article class="panel metric"><span>' + name + '</span><strong>' + esc(value) + '</strong></article>').join("") +
+      '</div><div class="columns">' + trend("revenue-trend", "Revenue trend", revenueTrend, (row) => money(row.amountPaise)) +
+      trend("attendance-trend", "Attendance trend", attendanceTrend, (row) => row.count) +
+      '</div><div class="columns"><section class="panel stack"><h2>Popular membership plans</h2>' +
+      table(["Plan", "Active memberships"], result.popularPlans.map((row) => [esc(row.planName), row.count]), "No active memberships") +
+      '</section><section class="panel stack"><h2>Member retention</h2><div class="metric"><strong>' +
+      rate(retention.retained, retention.eligible) + '</strong><span>30-day retention</span></div><p class="muted">' +
+      (retention.eligible ? retention.retained + " of " + retention.eligible + " eligible memberships renewed within 30 days of expiry." :
+        "No memberships in this period have been expired for 30 days.") + '</p></section></div></div>';
+    chart("revenue-trend", "Revenue", revenueTrend, (row) => row.amountPaise / 100, (rupees) => money(rupees * 100), "line");
+    chart("attendance-trend", "Check-ins", attendanceTrend, (row) => row.count, (count) => count, "bar");
   }
   async function load(live = false) {
     request?.abort();
@@ -93,12 +95,12 @@ Gym.analyticsSection = async function ({ $, api, content, state, signal, toast, 
       destroy();
       $("#analytics-results", content).innerHTML = '<div class="skeleton"></div>';
     }
-    const next = live && data ? { from: data.from, to: data.to, grouping: data.grouping, ...(state.method && { method: state.method }) } : params();
+    const next = live && data ? { from: data.from, to: data.to, grouping: data.grouping } : params();
     try {
       const result = await api("/admin/analytics?" + new URLSearchParams(next), { signal: current });
       if (live && JSON.stringify(data) === JSON.stringify(result)) return;
       data = result;
-      Object.assign(state, next, { from: result.from, to: result.to, method: next.method || "" });
+      Object.assign(state, next, { from: result.from, to: result.to });
       if (!live) {
         filters.elements.from.value = result.from;
         filters.elements.to.value = result.to;

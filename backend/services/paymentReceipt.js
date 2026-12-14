@@ -40,7 +40,7 @@ function render(output, entry, membership, memberName, reference) {
     doc.fillColor(ink).font("Helvetica-Bold").fontSize(24).text("GymPulse", left + 58, 49);
     doc.fillColor(muted).font("Helvetica").fontSize(10).text("TRAIN. TRACK. TRANSFORM.", left + 59, 75);
     doc.fillColor(ink).font("Helvetica-Bold").fontSize(29).text("Payment receipt", left, 119, options);
-    doc.fillColor(green).fontSize(11).text("SUCCESSFUL COLLECTION", left, 160, options);
+    doc.fillColor(green).fontSize(11).text("PAYMENT CONFIRMED", left, 160, options);
     doc.moveTo(left, height - 78).lineTo(width - left, height - 78).strokeColor(line).stroke();
     doc.fillColor(muted).font("Helvetica").fontSize(9)
       .text("GymPulse  /  Payment records", left, height - 64, { width: content, lineBreak: false });
@@ -65,7 +65,6 @@ function render(output, entry, membership, memberName, reference) {
   const totals = [
     ["AMOUNT RECEIVED", money(entry.amountPaise)],
     ["ORIGINAL PRICE", money(membership.pricePaise)],
-    ["BALANCE AFTER COLLECTION", money(entry.balanceAfter)],
   ];
   totals.forEach(([label, value], index) => {
     const column = content / totals.length;

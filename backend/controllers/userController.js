@@ -4,6 +4,7 @@ const { startSession, clearSession } = require("../middleware/auth");
 const { notify } = require("../services/emailService");
 const { timezone, jwtSecret } = require("../utils/config");
 const lifecycle = require("../services/membershipService");
+const { paymentHistory, pendingCash, paymentTerms } = require("../services/financeService");
 const { dayAt, dateKey, dayMs, membershipStatus } = require("../utils/dates");
 const validate = require("../utils/validation");
 
@@ -36,17 +37,19 @@ async function addMember(body, role = "user") {
 async function memberOverview(user) {
   const now = new Date();
   const today = dayAt(now);
-  const [periods, last, trainings, attendanceTotal, monthAttendance, payments] = await Promise.all([
+  const [periods, last, trainings, attendanceTotal, monthAttendance, payments, pending] = await Promise.all([
     lifecycle.membershipPeriods(user._id, now),
     Membership.findOne({ userId: user._id,  $or: [{ expiresAt: { $lte: now } }, { revokedAt: { $lte: now } }] }).sort({ expiresAt: -1 }).lean(),
     PersonalTraining.find({ userId: user._id }).populate("trainerId", "name specialization imageUrl active").sort({ createdAt: -1 }).limit(10).lean(),
     Attendance.countDocuments({ userId: user._id }),
     Attendance.countDocuments({ userId: user._id, attendanceDate: { $gte: today.slice(0, 7) + "-01", $lte: today } }),
-    Payment.find({ userId: user._id }).sort({ createdAt: -1 }).limit(5).lean(),
+    paymentHistory({ limit: 5 }, { userId: user._id }),
+    Payment.findOne({ ...pendingCash, userId: user._id }).select("planName amountPaise createdAt").lean(),
   ]);
   const membership = periods.current || last;
   return {
-    user: privateProfile(user), membership, trainings, attendanceTotal, monthAttendance, payments, today, timezone,
+    user: privateProfile(user), membership, trainings, attendanceTotal, monthAttendance, payments: payments.items, today, timezone,
+    pendingCash: pending, paymentTerms,
     upcoming: periods.upcoming, renewal: periods.renewal, serverNow: now,
     membershipStatus: membershipStatus(membership, now),
     remainingDays: membership ? Math.max(0, Math.ceil((+membership.expiresAt - +now) / dayMs)) : 0,
@@ -106,7 +109,7 @@ exports.updateProfile = async (req, res) => {
 };
 exports.dashboard = async (req, res) => res.json(await memberOverview(req.user));
 exports.paymentHistory = async (req, res) =>
-  res.json(await validate.paginated(Payment, { userId: req.user._id }, req.query, { createdAt: -1, _id: -1 }));
+  res.json(await paymentHistory(req.query, { userId: req.user._id }));
 exports.addMember = addMember;
 exports.fields = fields;
 exports.profile = profile;

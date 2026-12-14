@@ -2,7 +2,7 @@
 
 **Train. Track. Transform.**
 
-GymPulse is a single-gym management platform. The gym owner manages members, memberships, trainer listings, attendance, and payments. Members can buy a membership through Cashfree, check in with the gym’s permanent QR code, and review their progress in a monthly attendance calendar.
+GymPulse is a single-gym management platform. The gym owner manages members, memberships, trainer listings, attendance, and payments. Members can buy a membership through Cashfree or request to pay in cash, check in with the gym’s permanent QR code, and review their progress in a monthly attendance calendar.
 
 [API reference](#api-reference) · [Testing](#testing)
 
@@ -84,7 +84,7 @@ Use `ENABLE_REMINDER_CRON=true` with a continuously running local Node process. 
 | `trainers` | Trainer name, specialization, biography, an optional public HTTPS image and displayed charge |
 | `personaltrainings` | References the member and trainer. Records a name and charge snapshot, interest or purchase status and an optional payment reference. A partial unique index deduplicates interest in the same trainer |
 | `attendances` | References the member and recorder. Stores the UTC timestamp and a calendar date in the gym timezone. A compound unique index allows one check-in per member per date |
-| `payments` | References the member and plan. Stores server-side purchase snapshots, Cashfree order and transaction IDs, currency, status and checkout expiry. A partial unique index limits open checkouts per member |
+| `payments` | References the member and plan. Stores plan snapshots, payment method, terms acceptance, status and payment references. A partial unique index limits open purchases per member |
 | `ratelimits` | Shared fixed-window counters with a TTL index for sensitive endpoints |
 
 A user can have many purchases, check-ins and training interests. A plan can have many purchases, and a trainer can have many associated members. Purchases reference the current catalogue for relationships and retain independent display snapshots. Payment, attendance and member history stay available when an account or catalogue listing is deactivated. The API reads current membership validity from the stored timestamps. A purchased day is a 24-hour period, and the calendar uses the gym’s local day.
@@ -182,7 +182,9 @@ A new check-in returns `201` and an existing check-in returns `200` with the ori
 
 | Method and path | Access | Purpose |
 | --- | --- | --- |
-| `POST /payment/create-order` | Member | Use `planId` to open or resume checkout and return its Cashfree session ID |
+| `POST /payment/create-order` | Member | Open or resume Cashfree checkout using `planId` and `acceptTerms: true` |
+| `POST /payment/cash` | Member | Request cash approval using `planId` and `acceptTerms: true` |
+| `DELETE /payment/cash/:id` | Member | Cancel the member's pending cash request |
 | `POST /payment/status/:orderId` | Member | Reconcile a member-owned order with Cashfree |
 | `POST /payment/webhook` | Cashfree | Verify signature headers against the original body and reconcile the referenced order |
 
@@ -190,7 +192,8 @@ Checkout and membership activation use the stored plan snapshot. The provider mu
 
 ```json
 {
-  "planId": "070f45112428ac155942d71a"
+  "planId": "070f45112428ac155942d71a",
+  "acceptTerms": true
 }
 ```
 
@@ -218,7 +221,7 @@ All routes below require the owner role. Member, plan and trainer index routes r
 | `POST /admin/attendance`, `PUT /admin/attendance/:id` | Enter or correct a check-in with `userId` and ISO `checkedInAt` including a timezone |
 | `DELETE /admin/attendance/:id` | Remove an incorrect record |
 | `GET /admin/attendance/qr` | Return the permanent attendance URL and its PNG data URL |
-| `GET /admin/payments?q=&status=` | Search by member, service, order or transaction ID. Filter by `pending`, `paid`, `failed` or `cancelled` |
+| `GET /admin/payments?q=&status=` | Search by member, service, order or transaction ID. Filter by `pending`, `paid`, `failed`, `cancelled` or `rejected` |
 
 Plan bodies require `name`, `description`, `pricePaise` and `durationDays`. Optional `benefits` accepts up to 12 strings of 160 characters each. Trainer bodies require `name`, `specialization`, `bio` and `pricePaise`. Trainers accept an optional HTTPS `imageUrl`. Both accept a boolean `active` and use `true` when omitted. Existing purchases retain their original terms when a plan changes.
 
@@ -232,39 +235,18 @@ History uses membership and payment records. Existing plans and purchases withou
 
 ## Payments and finance
 
-Open **Payments** in the owner workspace. Record a cash grant by selecting an active member and published membership plan, entering the amount actually received and the payment date in the gym timezone, and confirming. An optional due date applies to remaining dues. Enter zero for an unpaid grant. A new period starts at activation unless it is an eligible early renewal. An open Cashfree checkout must be resolved before recording a cash grant for that member.
+Members select **Pay Online** or **Pay Cash** and acknowledge the payment terms. Cash requests appear on the owner’s **Members** page. Owners confirm receipt of the full amount to approve a request and activate or schedule the membership. Members can cancel pending requests from their membership page or dashboard.
 
-The outstanding dues table supports member search and due-date filters. Collecting dues creates a separate cash transaction and cannot exceed the server-calculated balance. Access follows the membership period, even with outstanding dues.
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/admin/members/cash-requests` | List pending cash requests and the pending count |
+| `POST /api/admin/members/cash-requests/:id/approve` | Approve with `receivedInFull: true` |
+| `POST /api/admin/members/cash-requests/:id/reject` | Reject a pending request |
+| `GET /api/admin/finance/report` | Filter payments by `from`, `to` and `status` |
+| `GET /api/admin/finance/export` | Download filtered payments as CSV |
+| `GET /api/user/finance/receipts/:reference` | Download a successful payment’s invoice as the member or owner |
 
-Refund a specific successful transaction. For cash, confirm that cash was returned. For Cashfree, GymPulse reserves the amount before submitting requests and verifies the refund through Cashfree’s lookup API. Use **Verify / retry** for pending requests. The provider can process refunds asynchronously, and GymPulse applies a refund only after verified success. For each refund, choose whether to reduce the agreed charge or reopen a balance, and separately whether to revoke the associated membership. Revocations are timestamped and preserve the original period and other membership records. [Cashfree Create Refund](https://www.cashfree.com/docs/api-reference/payments/latest/refunds/create-refund) · [Cashfree Get Refund](https://www.cashfree.com/docs/api-reference/payments/latest/refunds/get-refund)
-
-- Successful collections include a downloadable PDF receipt. Cash receipts include the balance at the time of collection. Refunds remain separate entries. Older Cashfree receipts use the current member name when no original name snapshot exists.
-- Today’s and this month’s headline gross figures use all methods. Filtered totals and the daily or monthly chart use the selected dates, method, and transaction status. Net collections subtract completed refunds from gross collections.
-- The CSV export includes all transactions matching the report filters. Currency is INR and the exported transaction timestamp is UTC.
-- Members can see their own cash transactions, refunds, balances and due dates in the member dashboard and profile. Receipts use the same session as the dashboard.
-
-### Finance API
-
-All owner endpoints below require owner authorization.
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/api/admin/finance/report` | Filter transactions by `from`, `to`, `method`, and `status` |
-| GET | `/api/admin/finance/export` | Download filtered CSV |
-| GET | `/api/admin/finance/dues` | Search balances by `q` and filter by `due` |
-| GET | `/api/admin/finance/accounts/:id/entries` | Review collection and refund history |
-| POST | `/api/admin/finance/cash` | Record cash or unpaid membership activation |
-| POST | `/api/admin/finance/accounts/:id/collect` | Apply cash to an existing balance |
-| POST | `/api/admin/finance/accounts/:id/refund` | Record cash refund or request Cashfree refund |
-| POST | `/api/admin/finance/refunds/:reference/verify` | Verify or retry the same Cashfree refund |
-| GET | `/api/user/finance/entries`, `/api/user/finance/dues` | Read the signed-in member’s financial history and dues |
-| GET | `/api/user/finance/receipts/:reference` | Download a receipt as the member or owner |
-
-For cash operations and refund creation, send a UUID in `key`. Retry the same operation with the same UUID and body. The database rejects reuse for a different operation. Pass all amounts as integer paise.
-
-### Finance storage and setup
-
-Run `npm install` in `backend/` to install PDFKit. Setup uses the existing MongoDB replica set and Cashfree credentials. No migration is required. `CashAccount` stores cash membership purchases and has a unique internal reference. `FinanceEntry` stores individual collections, unpaid grants, and refunds with an operation ID, owner, amount, and date. Indexes cover purchase history, member history, and report dates. Memberships retain the original dates and store revocation separately. Cash purchases use their own reference instead of a Cashfree order.
+Historical transactions and membership periods are retained. Revenue includes amounts received and reflects completed historical refunds. Payment history lists successful historical receipts at their original amounts.
 
 ## Testing
 
@@ -279,10 +261,6 @@ The suite creates an isolated database and removes it at teardown. It covers dir
 ### Refactor verification
 
 A clean `npm install` and `npm start` passed on Node.js 22.24.0. All 11 automated tests and all eight MongoDB model index checks passed on an isolated replica set. Chrome exercised both dashboards, catalogue and owner forms, the attendance QR and check-in flow, profile edits, and payment status with fixture data. Sidebar navigation issued zero document requests, and the desktop, tablet and mobile checks reported no missing assets, unexpected API errors or uncaught page errors.
-
-### Phase 2 verification
-
-All 13 tests passed on Node.js 22 with an isolated MongoDB replica set. The finance tests cover full, partial and unpaid cash activation, duplicate and concurrent collections, refund limits and state changes, explicit revocation, receipt access, cash reports, and CSV escaping. Chrome verified the owner cash grant and collection flows, receipt links, and existing dashboard navigation. Cashfree responses were verified with fixtures. Live refunds and Brevo delivery require sandbox or production account testing.
 
 ## Password reset, profile and membership cards
 
@@ -300,7 +278,7 @@ Owners manage announcements, rules, closure ranges, and weekly opening hours fro
 
 Members see published gym updates and use the notification bell to review and mark their records as read. Financial and membership events create notifications in the same database transaction as the underlying operation. Live announcements, upcoming closures, and relevant membership expiry notices enter the member’s inbox when it is next loaded. This phase uses standard API requests.
 
-The existing reminder job skips periods with a scheduled successor and sends birthday greetings on the gym-local birthday for members who provided a date. Cash collections reuse the payment confirmation template. Scheduled emails and payment confirmations use persistent delivery keys. A recorded send attempt is retained, including a failed attempt, to avoid duplicate delivery after an ambiguous provider response. Use `npm run reminders:run` for a manual pass, or enable the existing cron setting for automatic runs.
+The existing reminder job skips periods with a scheduled successor and sends birthday greetings on the gym-local birthday for members who provided a date. Approved cash requests use the existing payment confirmation and membership emails. Scheduled emails and payment confirmations use persistent delivery keys. A recorded send attempt is retained, including a failed attempt, to avoid duplicate delivery after an ambiguous provider response. Use `npm run reminders:run` for a manual pass, or enable the existing cron setting for automatic runs.
 
 ## Attendance goals and achievements
 
@@ -316,13 +294,9 @@ The user model gained optional private profile fields and an expiring reset-toke
 
 ## Owner analytics and reports
 
-Open **Analytics** and choose gym-local dates and a daily, ISO weekly, monthly or yearly grouping. The preceding comparison period contains the same number of calendar days. Gross includes completed collections from Cashfree and cash. Refunds include completed refunds. Net is gross minus completed refunds. These figures measure collections. Outstanding dues show the current unpaid balance independently of the collection dates. The payment-method filter applies to transaction series.
+Open **Analytics** to see total revenue, active memberships, new members, on-time renewals, revenue and attendance trends, popular plans and 30-day retention. Choose a gym-local date range and trend grouping. Active memberships and popular plans reflect current membership coverage.
 
-- **Registered members** includes deactivated accounts. **Inactive accounts** counts only deactivated accounts. Active and expired membership counts use each member’s latest started, non-revoked period. Upcoming periods begin contributing when they start.
-- **On-time renewal rate** counts non-revoked periods expiring in the selected range whose successor started at or before the expiry, divided by non-revoked periods that have already expired in that range.
-- **30-day retention** uses only expiries at least 30 days old. It counts those members whose next period started within 30 days of expiry. Both rates display a dash when the denominator is zero.
-- **Inactive attendance** shows holders of a current membership with no check-in in the last 30 gym-local calendar days. Members without any check-in enter this list once their current membership has run for 30 days. The overview shows up to 25 approaching expiries and 25 inactive-attendance records.
-- CSV, XLSX and print previews support members, memberships, payments, dues, attendance and analytics. Exports include up to 5,000 matching rows per request and neutralize spreadsheet formulas in text fields. Narrow the reporting dates or search if the export exceeds this limit. Monetary amounts in downloads are integer paise. The date filter follows registration, membership start, payment, balance creation or check-in dates respectively.
+Renewal rate measures on-time renewals among periods that expired in the selected range. Retention measures renewals within 30 days among periods that expired at least 30 days ago. CSV, XLSX and print reports cover analytics, members, memberships, payments and attendance.
 
 ## Member support and gym tours
 

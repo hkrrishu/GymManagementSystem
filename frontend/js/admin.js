@@ -19,7 +19,6 @@ Gym.pages.admin = async function ownerSection(context) {
     plans: { title: "Membership plans", copy: "Manage the plans members can purchase.", action: "Create plan" },
     trainers: { title: "Trainers", copy: "Manage trainer profiles and review coaching interest.", action: "Add trainer" },
     attendance: { title: "Attendance", copy: "Review check-ins and manage the gym’s permanent QR code.", action: "Mark attendance" },
-    payments: { title: "Payments", copy: "Review Cashfree transactions and their current status.", filter: ["paid", "pending", "failed", "cancelled"] },
   };
 
   function action(name, label, id = "", primary = false, glyph = "") {
@@ -113,17 +112,16 @@ Gym.pages.admin = async function ownerSection(context) {
 
   function filters() {
     const config = views[view];
-    const search = ["members", "attendance", "payments"].includes(view)
-      ? `<label>${icon("search")}<input aria-label="Search ${config.title.toLowerCase()}" name="q" type="search" placeholder="${view === "payments" ? "Search member or transaction" : "Search name or email"}" maxlength="80"></label>` : "";
+    const search = ["members", "attendance"].includes(view)
+      ? `<label>${icon("search")}<input aria-label="Search ${config.title.toLowerCase()}" name="q" type="search" placeholder="Search name or email" maxlength="80"></label>` : "";
     const statusFilter = config.filter ? '<label><span class="sr-only">Filter by status</span><select name="status"><option value="">All statuses</option>' +
-      config.filter.map((value) => '<option value="' + value + '">' + ({ active: "Active accounts", inactive: "Deactivated accounts", paid: "Paid", pending: "Pending", failed: "Failed", cancelled: "Cancelled" })[value] + "</option>").join("") + "</select></label>" : "";
+      config.filter.map((value) => '<option value="' + value + '">' + ({ active: "Active accounts", inactive: "Deactivated accounts" })[value] + "</option>").join("") + "</select></label>" : "";
     const dateFilter = view === "attendance" ? '<label><span class="sr-only">Filter by date</span><input type="date" name="date"></label><button type="button" class="button secondary" data-action="today">Today</button><button type="button" class="button secondary" data-action="all-dates">All dates</button>' : "";
     if (!search && !statusFilter && !dateFilter) return "";
     return '<form class="toolbar" id="filters">' + search + statusFilter + dateFilter + '<button type="submit" class="button secondary">Apply filters</button></form>';
   }
 
   function rowsFor(data) {
-    if (view === "payments") return paymentTable(data.items, true, timezone);
     if (view === "members") return table(["Member", "Email", "Account", "Membership", "Actions"], data.items.map((row) => [
       "<strong>" + esc(row.name) + "</strong>", esc(row.email), status(row.active ? "active" : "inactive"),
       (row.membership ? esc(row.membership.planName) + " " : "") + status(row.membershipStatus),
@@ -368,6 +366,56 @@ Gym.pages.admin = async function ownerSection(context) {
     $("[data-print]", modal).addEventListener("click", () => window.print());
   }
 
+  async function cashRequests() {
+    const host = $("#cash-requests");
+    const endpoint = base + "members/cash-requests";
+    let rows = [];
+    let page = 1;
+    let request;
+    async function load(next = page) {
+      request?.abort();
+      request = new AbortController();
+      const signal = AbortSignal.any([viewSignal, request.signal]);
+      try {
+        const data = await api(endpoint + "?page=" + next, { signal });
+        if (next > 1 && !data.items.length) return load(next - 1);
+        page = next;
+        rows = data.items;
+        $("#cash-count").textContent = data.total + " pending";
+        host.innerHTML = table(["Member", "Plan", "Amount", "Requested", "Actions"], rows.map((row) => [
+          esc(row.userId?.name || row.memberName), esc(row.planName), money(row.amountPaise),
+          date(row.createdAt, timezone) + " · " + time(row.createdAt, timezone),
+          '<div class="table-actions">' + action("approve-cash", "Approve", row._id, true) + action("reject-cash", "Reject", row._id) + '</div>',
+        ]), "No cash payments awaiting approval") + pagination(data, "cash-page");
+      } catch (error) {
+        if (!signal.aborted) host.innerHTML = empty("Unable to load cash requests", error.message) + action("cash-retry", "Retry");
+      }
+    }
+    host.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-action]");
+      if (!button) return;
+      if (button.dataset.action === "cash-page") return load(Number(button.dataset.number));
+      if (button.dataset.action === "cash-retry") return load();
+      const row = rows.find((item) => item._id === button.dataset.id);
+      if (!row) return;
+      const approve = button.dataset.action === "approve-cash";
+      const accepted = approve
+        ? await confirm("Approve cash payment?", "Confirm that you received the full " + money(row.amountPaise) + " in cash for " + row.planName + ".", "Confirm full payment received")
+        : await confirm("Reject cash request?", "The member will be notified of your decision.", "Reject request");
+      if (!accepted) return;
+      try {
+        await busy(button, () => api(endpoint + "/" + row._id + "/" + (approve ? "approve" : "reject"), {
+          method: "POST", body: approve ? { receivedInFull: true } : {},
+        }));
+        toast(approve ? "Cash payment confirmed" : "Cash request rejected");
+        if (approve) await loadList(state.page, true);
+      } catch (error) { toast(error.message, "error"); }
+      await load();
+    });
+    onLive(["finance"], () => load());
+    await load();
+  }
+
   async function listAction(event) {
     const button = event.target.closest("[data-action]");
     if (!button) return;
@@ -417,6 +465,7 @@ Gym.pages.admin = async function ownerSection(context) {
   const actions = (config.action ? action("add", config.action, "", true, "plus") : "") +
     (view === "attendance" ? action("qr", "Attendance QR", "", false, "qr-code") : "");
   main.innerHTML = pageHead(config.title, config.copy, '<div class="flex flex-wrap gap-2">' + actions + "</div>") +
+    (view === "members" ? '<section class="panel mb-3"><div class="panel-head"><h2>Cash payment requests</h2><span class="status pending" id="cash-count" aria-live="polite"></span></div><div id="cash-requests"><div class="skeleton"></div></div></section>' : "") +
     '<section class="panel">' + filters() + (view === "attendance" ? '<p id="attendance-filter" class="muted mb-2"></p>' : "") +
     '<div id="admin-list" aria-live="polite"><div class="skeleton"></div></div></section>';
   const form = $("#filters");
@@ -433,5 +482,5 @@ Gym.pages.admin = async function ownerSection(context) {
   });
   main.addEventListener("click", listAction);
   if (view === "attendance" || view === "members") onLive(view === "attendance" ? ["attendance"] : ["membership"], () => loadList(state.page, true));
-  await loadList();
+  await Promise.all([loadList(), view === "members" && cashRequests()]);
 };
