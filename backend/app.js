@@ -43,6 +43,8 @@ api.use(async (req, res, next) => {
   await connect();
   next();
 });
+api.get("/events", require("./middleware/auth"), require("./services/events").subscribe);
+api.post("/tours", require("./middleware/rateLimit")("tour", 8, 900), require("./controllers/tourController").book);
 api.use("/user", require("./routes/userRoute"));
 api.use("/membership", require("./routes/membershipRoute"));
 api.use("/trainers", require("./routes/trainerRoute"));

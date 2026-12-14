@@ -15,9 +15,10 @@ async function authenticate(req, res, next) {
   } catch {
     fail(401, "Your session has expired. Please log in.");
   }
-  const user = await User.findById(decoded.userId).select("+sessionVersion");
+  const user = await User.findById(decoded.userId).select("+sessionVersion +photoKey");
   if (!user?.active || user.sessionVersion !== decoded.version) fail(401, "Your session is no longer available");
   req.user = user;
+  req.sessionExpiresAt = decoded.exp * 1000;
   next();
 }
 

@@ -1,10 +1,13 @@
 Gym.pages.admin = async function ownerSection(context) {
   const {
-  $, api, content: main, route, state, signal: viewSignal, dialog, confirm, toast, animate,
+  $, api, content: main, route, state, signal: viewSignal, dialog, confirm, toast, animate, onLive,
 } = context;
   const { esc, icon, date, dateKey, time, money, status, table, pagination, empty, pageHead,
     field, feedback, busy, paymentTable, attendanceTable } = Gym;
   const view = route.selected;
+  if (view === "support" || view === "tours") return Gym.pages.support(context);
+  if (view === "operations") return Gym.ownerOperations(context);
+  if (view === "analytics") return Gym.analyticsSection(context);
   if (view === "payments") return Gym.financeSection(context);
   const base = "/admin/";
   state.page ??= 1;
@@ -28,7 +31,11 @@ Gym.pages.admin = async function ownerSection(context) {
   function panel(title, content, extra = "") {
     return `<section class="panel"><div class="panel-head"><h2>${esc(title)}</h2>${extra}</div>${content}</section>`;
   }
-  function drawDashboard(data) {
+  const overviewCharts = [];
+  function clearCharts() { overviewCharts.splice(0).forEach((chart) => chart.destroy()); }
+  viewSignal.addEventListener("abort", clearCharts, { once: true });
+  function drawDashboard(data, live = false) {
+    clearCharts();
     const metrics = [
       ["Registered members", data.totalMembers, "users"], ["Active members", data.activeMembers, "badge-check"],
       ["Expired memberships", data.expiredMembers, "clock"], ["Today’s check-ins", data.attendanceToday, "scan-line"],
@@ -88,7 +95,7 @@ Gym.pages.admin = async function ownerSection(context) {
           }] },
           options: {
             responsive: true, maintainAspectRatio: false,
-            animation: Gym.reduced.matches ? false : { duration: 600 },
+            animation: live || Gym.reduced.matches ? false : { duration: 600 },
             scales: ring ? {} : { x: { ticks: { color: muted }, grid: { display: false } },
               y: { beginAtZero: true, ticks: { color: muted, precision: 0 }, grid: { color: grid } } },
             plugins: {
@@ -97,11 +104,11 @@ Gym.pages.admin = async function ownerSection(context) {
             },
           },
         });
-        viewSignal.addEventListener("abort", () => instance.destroy(), { once: true });
+        overviewCharts.push(instance);
       }
     }
     paintCharts();
-    animate();
+    if (!live) animate();
   }
 
   function filters() {
@@ -312,7 +319,9 @@ Gym.pages.admin = async function ownerSection(context) {
           <dl class="detail-grid"><div><dt>Starts</dt><dd>${date(m.startsAt, timezone)}</dd></div><div><dt>Expires</dt><dd>${date(m.expiresAt, timezone)}</dd></div>
           <div><dt>Amount</dt><dd>${money(m.pricePaise)}</dd></div></dl>` : empty("No membership purchased");
         const training = table(["Trainer", "Charge", "Status"], data.trainingHistory.items.map((t) => [esc(t.trainerName), money(t.pricePaise), status(t.status)]), "No personal training activity");
-        host.innerHTML = panel("Profile", account) + panel("Membership", membership) +
+        host.innerHTML = panel("Profile", Gym.avatar(data.user) + account +
+          '<p class="muted">Emergency contact · ' + esc([data.user.emergencyName, data.user.emergencyRelationship, data.user.emergencyPhone].filter(Boolean).join(" · ") || "Not provided") +
+          '</p><a class="button secondary mt-3" href="/api/user/card/' + esc(row._id) + '">Download membership card</a>') + panel("Membership", membership) +
           panel("Attendance history", attendanceTable(data.attendance.items, timezone) + pagination(data.attendance, "attendancePage")) +
           panel("Payment history", paymentTable(data.paymentHistory.items, false, timezone, false) + pagination(data.paymentHistory, "paymentPage")) +
           panel("Personal training", training + pagination(data.trainingHistory, "trainingPage"));
@@ -400,6 +409,7 @@ Gym.pages.admin = async function ownerSection(context) {
     const dashboard = await api(base + "dashboard");
     timezone = dashboard.timezone;
     drawDashboard(dashboard);
+    onLive(["finance", "membership", "attendance"], async () => drawDashboard(await api(base + "dashboard"), true));
     return;
   }
   ({ timezone } = await api(base + "settings"));
@@ -422,5 +432,6 @@ Gym.pages.admin = async function ownerSection(context) {
     loadList(1);
   });
   main.addEventListener("click", listAction);
+  if (view === "attendance" || view === "members") onLive(view === "attendance" ? ["attendance"] : ["membership"], () => loadList(state.page, true));
   await loadList();
 };

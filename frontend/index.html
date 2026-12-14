@@ -144,6 +144,19 @@
       <div id="landing-trainers" class="catalog-grid" aria-live="polite"><div class="skeleton catalog-skeleton"></div></div>
     </section>
     <section class="shell final-wrap"><div class="final-cta" data-reveal><img src="/assets/logo.svg" alt=""><h2>Ready for your first session?</h2><p>Create your account to explore plans, check in and track your visits.</p><a class="button primary" data-magnetic href="/signup.html">Create member account <i data-icon="arrow-up-right"></i></a></div></section>
+    <section class="shell public-page" id="gym-tour" aria-labelledby="tour-title">
+      <div class="section-head"><h2 id="tour-title">Book a gym tour</h2><p>Request a 30-minute visit during gym opening hours. We’ll email you when your booking is reviewed.</p></div>
+      <form class="panel stack tour-form" data-tour-form>
+        <label class="field"><span>Full name</span><input name="name" autocomplete="name" maxlength="100" required></label>
+        <label class="field"><span>Email</span><input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <label class="field"><span>Mobile number</span><input name="phone" type="tel" autocomplete="tel" maxlength="16" required></label>
+        <label class="field"><span>Preferred date</span><input name="date" type="date" required></label>
+        <label class="field"><span>Preferred start time (gym local time)</span><input name="time" type="time" step="1800" required></label>
+        <label class="field"><span>Message (optional)</span><textarea name="message" maxlength="1000"></textarea></label>
+        <p data-feedback class="form-feedback" aria-live="polite" hidden></p>
+        <button class="button primary">Request tour</button>
+      </form>
+    </section>
   </main>
   <footer class="site-footer" data-footer></footer>
   <div id="toasts" class="toasts" aria-live="polite"></div>

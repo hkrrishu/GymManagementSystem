@@ -28,6 +28,13 @@
       <p>${signup ? "Already a member?" : "New to GymPulse?"} <a class="text-link" href="${other}">${signup ? "Log in" : "Create an account"}</a></p>
     </section>`;
 
+  if (!signup) {
+    const link = document.createElement("a");
+    link.href = "/forgot-password.html";
+    link.className = "text-link mt-3";
+    link.textContent = "Forgot password?";
+    $("form", main).after(link);
+  }
   const form = $("form", main);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

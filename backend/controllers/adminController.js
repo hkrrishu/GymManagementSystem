@@ -28,7 +28,7 @@ exports.members = async (req, res) => {
 exports.addMember = async (req, res) => res.status(201).json(users.profile(await users.addMember(req.body)));
 
 exports.member = async (req, res) => {
-  const user = await User.findOne({ _id: validate.id(req.params.id), role: "user" });
+  const user = await User.findOne({ _id: validate.id(req.params.id), role: "user" }).select("+photoKey");
   if (!user) validate.fail(404, "Member not found");
   const [overview, attendance, payments, trainings] = await Promise.all([
     users.memberOverview(user),

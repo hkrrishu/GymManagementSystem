@@ -1,4 +1,4 @@
-Gym.pages.attendance = async function attendanceSection({ $, api, content: main, signal, toast }) {
+Gym.pages.attendance = async function attendanceSection({ $, api, content: main, signal, toast, onLive }) {
   const { date, time, icon, esc, busy } = Gym;
 
   function render(data, record, alreadyMarked = true) {
@@ -31,6 +31,11 @@ Gym.pages.attendance = async function attendanceSection({ $, api, content: main,
     });
   }
 
-  const data = await api("/attendance/eligibility");
-  render(data, data.record);
+  const refresh = async () => {
+    const data = await api("/attendance/eligibility");
+    if ($("[data-check-in]")?.disabled) return;
+    render(data, data.record);
+  };
+  onLive(["attendance", "membership"], refresh);
+  await refresh();
 };

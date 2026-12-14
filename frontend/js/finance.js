@@ -1,4 +1,4 @@
-Gym.financeSection = async function financeSection({ $, api, content: main, dialog, confirm, toast, signal }) {
+Gym.financeSection = async function financeSection({ $, api, content: main, dialog, confirm, toast, signal, onLive }) {
   const { esc, money, date, status, table, empty, pageHead, pagination, field, busy, feedback } = Gym;
   const base = "/admin/finance";
   const timezone = (await api("/admin/settings")).timezone;
@@ -64,7 +64,9 @@ Gym.financeSection = async function financeSection({ $, api, content: main, dial
     if (row.type !== "collection" || row.status !== "paid") return "";
     return '<a class="text-link" href="/api/user/finance/receipts/' + encodeURIComponent(row._id) + '">PDF receipt</a>';
   }
+  let reportPage = 1, duesPage = 1;
   async function loadReport(page = 1) {
+    reportPage = page;
     reportRequest?.abort();
     reportRequest = new AbortController();
     const current = AbortSignal.any([signal, reportRequest.signal]);
@@ -97,6 +99,7 @@ Gym.financeSection = async function financeSection({ $, api, content: main, dial
     }
   }
   async function loadDues(page = 1) {
+    duesPage = page;
     duesRequest?.abort();
     duesRequest = new AbortController();
     const current = AbortSignal.any([signal, duesRequest.signal]);
@@ -220,5 +223,6 @@ Gym.financeSection = async function financeSection({ $, api, content: main, dial
       });
     } catch (error) { toast(error.message, "error"); }
   });
+  onLive(["finance"], () => Promise.all([loadReport(reportPage), loadDues(duesPage)]));
   await Promise.all([loadReport(), loadDues()]);
 };

@@ -1,5 +1,7 @@
+const { publish } = require("../services/events");
 const QRCode = require("qrcode");
-const { Attendance, Membership, User } = require("../models");
+const progress = require("../services/attendanceProgress");
+const { Attendance, AttendanceGoal, Membership, User } = require("../models");
 const { appUrl, timezone } = require("../utils/config");
 const { activeAt, dayAt, dateKey, timestamp } = require("../utils/dates");
 const validate = require("../utils/validation");
@@ -26,6 +28,7 @@ exports.checkIn = async (req, res) => {
     const record = await Attendance.create({
       ...filter, checkedInAt: now, source: "member", recordedBy: req.user._id,
     });
+    publish(["attendance"], record.userId);
     res.status(201).json({ record, alreadyMarked: false });
   } catch (error) {
     if (error.code !== 11000) throw error;
@@ -67,15 +70,23 @@ async function attendanceFields(req) {
   return { userId, checkedInAt, attendanceDate: dayAt(checkedInAt), source: "admin", recordedBy: req.user._id };
 }
 
-exports.create = async (req, res) => res.status(201).json(await Attendance.create(await attendanceFields(req)));
-exports.update = async (req, res) => {
-  const record = await Attendance.findByIdAndUpdate(validate.id(req.params.id), await attendanceFields(req), { runValidators: true, returnDocument: "after" });
-  if (!record) validate.fail(404, "Attendance record not found");
-  res.json(record);
+exports.create = async (req, res) => {
+  const record = await Attendance.create(await attendanceFields(req));
+  publish(["attendance"], record.userId);
+  res.status(201).json(record);
 };
-
+exports.update = async (req, res) => {
+  const fields = { ...await attendanceFields(req), updatedAt: new Date() };
+  const before = await Attendance.findByIdAndUpdate(validate.id(req.params.id), fields, { runValidators: true, timestamps: false });
+  if (!before) validate.fail(404, "Attendance record not found");
+  publish(["attendance"], fields.userId);
+  if (!before.userId.equals(fields.userId)) publish(["attendance"], before.userId, { owners: false });
+  res.json(Object.assign(before.toObject(), fields));
+};
 exports.remove = async (req, res) => {
-  if (!await Attendance.findByIdAndDelete(validate.id(req.params.id))) validate.fail(404, "Attendance record not found");
+  const record = await Attendance.findByIdAndDelete(validate.id(req.params.id));
+  if (!record) validate.fail(404, "Attendance record not found");
+  publish(["attendance"], record.userId);
   res.json({ success: true });
 };
 
@@ -83,4 +94,23 @@ exports.qr = async (req, res) => {
   const url = appUrl + "/attendance.html";
   const qr = await QRCode.toDataURL(url, { width: 480, margin: 3, errorCorrectionLevel: "M" });
   res.json({ url, qr });
+};
+
+
+exports.progress = async (req, res) => res.json(await progress.overview(req.user._id, progress.monthRange(req.query.month)));
+
+exports.goal = async (req, res) => {
+  const range = progress.monthRange(req.body.month);
+  if (range.month < dayAt().slice(0, 7)) validate.fail(400, "Past attendance goals cannot be changed");
+  const days = await progress.calendar(range.first, range.last);
+  if (!days.length) validate.fail(400, "There are no scheduled opening days this month");
+  const target = validate.integer(req.body.target, "Attendance target", 1, days.length);
+  const filter = { userId: req.user._id, month: range.month };
+  try {
+    await AttendanceGoal.updateOne(filter, { target }, { upsert: true, runValidators: true });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    await AttendanceGoal.updateOne(filter, { target }, { runValidators: true });
+  }
+  res.json(await progress.overview(req.user._id, range));
 };

@@ -21,4 +21,6 @@ const schema = new Schema({
 schema.index({ userId: 1 }, { unique: true, partialFilterExpression: { checkoutOpen: true } });
 schema.index({ userId: 1, createdAt: -1 });
 schema.index({ status: 1, paidAt: -1 });
+schema.index({ paidAt: -1 });
+schema.index({ createdAt: -1 }, { partialFilterExpression: { paidAt: null } });
 module.exports = model("Payment", schema);

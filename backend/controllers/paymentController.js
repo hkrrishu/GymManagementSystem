@@ -1,8 +1,9 @@
+const { publish } = require("../services/events");
 const { randomUUID } = require("node:crypto");
 const mongoose = require("mongoose");
 const { Membership, MembershipPlan, Payment, User } = require("../models");
 const cashfree = require("../services/cashfreeService");
-const { notify } = require("../services/emailService");
+const notices = require("../services/notifications");
 const { appUrl, timezone } = require("../utils/config");
 const { membershipPeriods, lockMemberships, activate } = require("../services/membershipService");
 const validate = require("../utils/validation");
@@ -54,14 +55,18 @@ async function reconcile(payment) {
       current.set({ status: "paid", transactionId, paidAt, checkoutOpen: false, paymentSessionId: undefined });
       await current.save({ session });
       const membership = await activate(current, paidAt, session);
+      await notices.record(current.userId, "payment:" + current.id, "payment", "Payment confirmed", current.planName, session);
+      await notices.record(current.userId, "membership:" + membership.id, "membership",
+        membership.purchaseType === "renewal" ? "Membership renewed" : "Membership activated", membership.planName, session);
       return { payment: current, membership: membership.toObject(), activated: true };
     });
     if (result.activated) {
+      publish(["membership", "finance", "notifications"], payment.userId);
       const user = await User.findById(payment.userId);
       if (user) await Promise.all([
-        notify("payment", user, result.membership, result.payment),
-        notify(result.membership.purchaseType === "renewal" ? "renewal" : "activation", user, result.membership, result.payment),
-      ]);
+        notices.deliverOnce("payment:" + payment.id, "payment", user, result.membership, result.payment),
+        notices.deliverOnce("membership:" + result.membership._id, result.membership.purchaseType === "renewal" ? "renewal" : "activation", user, result.membership, result.payment),
+      ]).catch((error) => console.error("Cashfree email:", error.name));
     }
     return orderSummary(result.payment, result.membership);
   }

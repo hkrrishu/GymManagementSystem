@@ -1,9 +1,10 @@
 (() => {
-  const { $, all, session, home, loginUrl, workspace, initials, pages, ownerSections, memberSections } = Gym;
+  const { $, all, session, home, loginUrl, workspace, pages, ownerSections, memberSections } = Gym;
   const main = $("#main");
   const owner = document.body.dataset.screen === "admin";
   const sections = owner ? ownerSections : memberSections;
   const memberPages = {
+    "/support.html": ["support", "Member support"],
     "/dashboard.html": ["dashboard", "Member dashboard"],
     "/profile.html": ["dashboard", "My profile"],
     "/membership.html": ["catalogue", "Memberships"],
@@ -16,6 +17,52 @@
   let active;
   let settings;
   const viewState = new Map();
+  let source;
+  let connected = false;
+  let liveTimer;
+  let retryTimer;
+  const changed = new Set();
+
+  function queueLive(topics) {
+    for (const topic of topics) changed.add(topic);
+    if (liveTimer) return;
+    liveTimer = setTimeout(() => {
+      liveTimer = undefined;
+      const changedNow = new Set(changed);
+      changed.clear();
+      if (!active) return;
+      const { live, controller } = active;
+      for (const [callback, interests] of live) {
+        if (changedNow.has("*") || interests.some((topic) => changedNow.has(topic))) {
+          Promise.resolve().then(() => {
+            if (!controller.signal.aborted) return callback(changedNow);
+          }).catch((error) => {
+            if (!controller.signal.aborted) console.warn("Dashboard refresh failed", error.message);
+          });
+        }
+      }
+    }, 300);
+  }
+
+  function connectLive() {
+    if (source || !window.EventSource) return;
+    source = new EventSource("/api/events");
+    source.addEventListener("change", (event) => queueLive(JSON.parse(event.data)));
+    source.addEventListener("error", () => {
+      if (source?.readyState !== window.EventSource.CLOSED) return;
+      source = undefined;
+      if (!document.hidden && navigator.onLine && !retryTimer) {
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined;
+          if (!document.hidden) connectLive();
+        }, 15000);
+      }
+    });
+    source.addEventListener("open", () => {
+      if (connected) queueLive(["*"]);
+      connected = true;
+    });
+  }
 
   function routeFor(url) {
     const path = url.pathname.endsWith(".html") ? url.pathname : url.pathname + ".html";
@@ -65,7 +112,7 @@
         if (method === "PUT" && path === "/user/profile" && user) {
           Object.assign(user, data.user);
           $(".workspace-top .top-name").textContent = user.name;
-          $(".workspace-top .avatar").textContent = initials(user.name);
+          $(".workspace-top .avatar").outerHTML = Gym.avatar(user);
         }
         requestSignal.throwIfAborted();
         return data;
@@ -87,6 +134,9 @@
 
     return {
       route, content, user, state, signal, api: request,
+      onLive(topics, callback) {
+        if (active?.controller === controller && !signal.aborted) active.live.set(callback, topics);
+      },
       $: (selector, root = content) => $(selector, root),
       dialog,
       confirm: (title, message, label) => Gym.confirm(title, message, label, dialog),
@@ -128,7 +178,7 @@
     active?.controller.abort();
     const controller = new AbortController();
     const { signal } = controller;
-    const current = { key: route.key, url: route.url, controller, ready: false };
+    const current = { key: route.key, url: route.url, controller, ready: false, live: new Map() };
     active = current;
 
     const content = document.createElement("div");
@@ -200,6 +250,25 @@
         }
       });
       show(route);
+      connectLive();
+      addEventListener("pagehide", () => {
+        source?.close();
+        source = undefined;
+        clearTimeout(liveTimer);
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+        liveTimer = undefined;
+        changed.clear();
+      });
+      addEventListener("pageshow", connectLive);
+      addEventListener("online", () => queueLive(["*"]));
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && source?.readyState !== window.EventSource?.OPEN) {
+          if (source && source.readyState === window.EventSource.CLOSED) source = undefined;
+          connectLive();
+          queueLive(["*"]);
+        }
+      });
     } catch (error) {
       Gym.errorPanel(main, error);
     }

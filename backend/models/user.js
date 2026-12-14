@@ -7,8 +7,16 @@ const schema = new Schema({
   password: { type: String, required: true, select: false },
   role: { type: String, enum: ["admin", "user"], default: "user", required: true },
   active: { type: Boolean, default: true, required: true },
+  emergencyName: { type: String, maxlength: 80 },
+  emergencyRelationship: { type: String, maxlength: 50 },
+  emergencyPhone: String,
+  birthDate: String,
+  photoKey: { type: String, select: false },
+  resetDigest: { type: String, select: false },
+  resetExpiresAt: { type: Date, select: false },
   membershipVersion: { type: Number, select: false },
   sessionVersion: { type: Number, default: 0, select: false },
 }, { timestamps: true });
 schema.index({ role: 1, createdAt: -1 });
+schema.index({ resetDigest: 1 }, { unique: true, sparse: true });
 module.exports = model("User", schema);

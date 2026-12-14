@@ -8,4 +8,6 @@ router.get("/eligibility", ctrl.eligibility);
 router.post("/check-in", rate("attendance", 30, 900), ctrl.checkIn);
 router.get("/month", ctrl.month);
 router.get("/history", ctrl.mine);
+router.get("/progress", ctrl.progress);
+router.put("/goal", ctrl.goal);
 module.exports = router;

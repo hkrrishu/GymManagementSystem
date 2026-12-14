@@ -13,7 +13,8 @@ function filename(reference, memberName, date) {
 
 function render(output, entry, membership, memberName, reference) {
   const number = "GP-" + entry._id;
-  const money = (value) => "INR " + (value / 100).toFixed(2);
+  const amounts = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (value) => "INR " + amounts.format(value / 100);
   const doc = new PDFDocument({
     size: "A4", margin: 44, info: { Title: "GymPulse Payment Receipt " + number, Author: "GymPulse" },
   });
@@ -73,14 +74,22 @@ function render(output, entry, membership, memberName, reference) {
     doc.fontSize(16).fillColor(index === 0 ? green : ink).text(value, x, y + 33, { width: column - 28 });
   });
   y += 91;
+  function section(title) {
+    doc.font("Helvetica-Bold").fontSize(10).fillColor(green).text(title, left, y, options);
+    y += 20;
+  }
+
+  section("MEMBER DETAILS");
   detail("Receipt number", number);
   detail("Member", memberName);
   detail("Member ID", entry.userId);
+  section("MEMBERSHIP DETAILS");
   detail("Plan", membership.planName);
+  detail("Membership validity (UTC)", membership.startsAt.toISOString() + " to " + membership.expiresAt.toISOString());
+  section("PAYMENT DETAILS");
   detail("Payment date (UTC)", entry.date.toISOString());
   detail("Payment method", entry.method === "cash" ? "Cash" : "Cashfree");
   detail("Payment reference", reference);
-  detail("Membership validity (UTC)", membership.startsAt.toISOString() + " to " + membership.expiresAt.toISOString());
   doc.end();
 }
 

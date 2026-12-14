@@ -28,3 +28,17 @@ async function preview(target, endpoint, render, emptyMessage) {
 }
 preview("#landing-plans", "/membership", Gym.planCard, "No membership plans are published yet");
 preview("#landing-trainers", "/trainers", Gym.trainerCard, "No trainers are listed yet");
+
+const tourForm = Gym.$("[data-tour-form]");
+tourForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = tourForm.querySelector("button");
+  try {
+    await Gym.busy(button, () => Gym.api("/tours", { method: "POST", body: Object.fromEntries(new FormData(tourForm)) }));
+    tourForm.reset();
+    Gym.feedback(tourForm, "");
+    Gym.toast("Tour request sent. Your booking is pending approval.");
+  } catch (error) {
+    Gym.feedback(tourForm, error.message);
+  }
+});

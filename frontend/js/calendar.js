@@ -1,4 +1,4 @@
-window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, initialToday, { api, signal: viewSignal, state }) {
+window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, initialToday, { api, signal: viewSignal, state, onLive }) {
   const { $, icon, dateKey, time, empty } = Gym;
   let month = state.month || initialToday.slice(0, 7);
   let request;
@@ -63,5 +63,6 @@ window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, in
     state.month = month;
     load(shift);
   });
+  onLive?.(["attendance"], () => load());
   await load();
 };

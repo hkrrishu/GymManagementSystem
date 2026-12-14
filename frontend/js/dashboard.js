@@ -1,11 +1,14 @@
 Gym.pages.dashboard = async function memberSection({
-  $, api, content: main, route, state, signal, toast, animate,
+  $, api, content: main, route, state, signal, toast, animate, onLive, dialog: viewDialog,
 }) {
   const { esc, icon, date, status, empty, pageHead, field, busy, feedback, paymentTable, attendanceTable, pagination } = Gym;
   const profile = route.selected === "/profile.html";
   let timezone;
 
+  let membershipTimer;
+  signal.addEventListener("abort", () => clearInterval(membershipTimer), { once: true });
   function membershipPanel(data) {
+    clearInterval(membershipTimer);
     const started = performance.now();
     const hour = 3600000;
     const week = 168 * hour;
@@ -46,8 +49,7 @@ Gym.pages.dashboard = async function memberSection({
     }
     const host = $("#membership-period");
     update(host);
-    const timer = setInterval(() => update(host), 1000);
-    signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+    membershipTimer = setInterval(() => update(host), 1000);
   }
   function trainingPanel(rows) {
     return `<section class="panel"><div class="panel-head"><h2>Personal training</h2><a class="text-link" href="/trainers.html">Browse trainers ${icon("arrow-up-right")}</a></div>
@@ -58,7 +60,7 @@ Gym.pages.dashboard = async function memberSection({
 
   async function history(container, endpoint, render) {
     let request;
-    async function load(page) {
+    async function load(page, focus = true) {
       if (request?.page === page) return;
       request?.controller.abort();
       const controller = new AbortController();
@@ -69,7 +71,7 @@ Gym.pages.dashboard = async function memberSection({
       try {
         const data = await api(endpoint + "?page=" + page, { signal: pending });
         container.innerHTML = render(data.items, timezone) + pagination(data, "page-history");
-        if (page > 1) $("table", container)?.closest("[tabindex]")?.focus();
+        if (focus && page > 1) $("table", container)?.closest("[tabindex]")?.focus();
       } catch (error) {
         if (pending.aborted) return;
         container.innerHTML = empty("History unavailable", error.message) + '<button class="button secondary mt-2" data-action="page-history" data-number="' + page + '">Retry</button>';
@@ -84,18 +86,28 @@ Gym.pages.dashboard = async function memberSection({
       const control = event.target.closest("[data-action=page-history]");
       if (control) load(Number(control.dataset.number));
     });
+    const topic = endpoint.startsWith("/attendance") ? "attendance" :
+      endpoint.endsWith("/memberships") ? "membership" : "finance";
+    onLive([topic], () => load(state[endpoint] || 1, false));
     await load(state[endpoint] || 1);
   }
 
   function editProfile(data) {
     const user = data.user;
-    return `<section class="panel"><div class="panel-head"><h2>Personal information</h2><span class="avatar">${icon("user-round")}</span></div>
+    return `<section class="panel"><div class="panel-head"><h2>Personal information</h2>${Gym.avatar(user)}</div>
       <form id="profile-form" class="stack">
       ${field("name", "Full name", user.name, "text", { required: "", maxlength: 80, autocomplete: "name" })}
       ${field("email", "Email", user.email, "email", { required: "", maxlength: 254, autocomplete: "email" })}
       ${field("phone", "Indian mobile number", user.phone, "tel", { required: "", maxlength: 16, autocomplete: "tel" })}
+      ${field("emergencyName", "Emergency contact name", user.emergencyName, "text", { maxlength: 80 })}
+      ${field("emergencyRelationship", "Emergency contact relationship", user.emergencyRelationship, "text", { maxlength: 50 })}
+      ${field("emergencyPhone", "Emergency contact mobile", user.emergencyPhone, "tel")}
+      ${field("birthDate", "Date of birth (optional)", user.birthDate, "date", { max: data.today })}
       <div class="form-feedback" data-feedback role="alert" hidden></div><div class="notice success" id="profile-notice" role="status" hidden></div>
-      <div class="form-actions"><button class="button primary" type="submit">Save profile ${icon("check")}</button></div></form></section>`;
+      <div class="form-actions"><button class="button primary" type="submit">Save profile ${icon("check")}</button></div></form>
+      <form id="photo-form" class="stack mt-3"><label class="field"><span>Profile photo (up to 2 MB)</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label>
+      <div class="form-feedback" data-feedback role="alert" hidden></div><div class="form-actions">
+      <button class="button primary">Upload photo</button><button type="button" class="button secondary" id="remove-photo">Remove photo</button></div></form></section>`;
   }
 
   function attachEdit() {
@@ -119,6 +131,23 @@ Gym.pages.dashboard = async function memberSection({
     });
   }
 
+  function attachPhoto(user) {
+    const form = $("#photo-form");
+    async function change(method, button) {
+      feedback(form);
+      try {
+        const result = await busy(button, () => api("/user/photo", { method, ...(method === "PUT" ? { body: form.elements.photo.files[0] } : {}) }));
+        user.photoUrl = result.photoUrl ? result.photoUrl + "?v=" + Date.now() : null;
+        $(".profile-avatar", form.parentElement).outerHTML = Gym.avatar(user);
+        document.querySelector(".workspace-top .avatar").outerHTML = Gym.avatar(user);
+        form.reset();
+        toast(method === "PUT" ? "Photo updated" : "Photo removed");
+      } catch (error) { feedback(form, error.message); }
+    }
+    form.addEventListener("submit", (event) => { event.preventDefault(); change("PUT", event.submitter); });
+    $("#remove-photo").addEventListener("click", (event) => change("DELETE", event.currentTarget));
+  }
+
   const data = await api("/user/dashboard");
   timezone = data.timezone;
   if (profile) {
@@ -128,6 +157,7 @@ Gym.pages.dashboard = async function memberSection({
       <section class="panel"><div class="panel-head"><h2>Attendance history</h2></div><div id="attendance-history"><div class="skeleton"></div></div></section>
       <section class="panel" id="payment-history"><div class="panel-head"><h2>Payment history</h2></div><div id="payments"><div class="skeleton"></div></div></section></div>`;
     attachEdit();
+    attachPhoto(data.user);
     history($("#attendance-history"), "/attendance/history", attendanceTable);
     history($("#payments"), "/user/payments", (items) => paymentTable(items, false, timezone));
   } else {
@@ -135,13 +165,13 @@ Gym.pages.dashboard = async function memberSection({
       '<a class="button primary" href="/attendance.html">' + icon("scan-line") + " Check in</a>") + `<div class="stack">
       <div class="columns"><section class="panel membership-hero" id="membership-period"></section>
         <section class="panel"><div class="panel-head"><h2>Your attendance</h2>${icon("activity")}</div>
-        <dl class="detail-grid"><div><dt>Visits this month</dt><dd class="text-2xl" data-count="${data.monthAttendance}">${data.monthAttendance}</dd></div>
-        <div><dt>All-time visits</dt><dd class="text-2xl" data-count="${data.attendanceTotal}">${data.attendanceTotal}</dd></div></dl>
-        <p class="muted">${data.attendanceTotal ? "See each recorded visit on your attendance calendar." : "Your first check-in will appear here."}</p>
+        <dl class="detail-grid"><div><dt>Visits this month</dt><dd class="text-2xl" data-live-attendance="monthAttendance" data-count="${data.monthAttendance}">${data.monthAttendance}</dd></div>
+        <div><dt>All-time visits</dt><dd class="text-2xl" data-live-attendance="attendanceTotal" data-count="${data.attendanceTotal}">${data.attendanceTotal}</dd></div></dl>
+        <p class="muted" data-attendance-copy>${data.attendanceTotal ? "See each recorded visit on your attendance calendar." : "Your first check-in will appear here."}</p>
         <a class="text-link mt-3" href="/profile.html">View profile ${icon("arrow-up-right")}</a></section></div>
       <div class="columns"><section class="panel" id="member-calendar"><div class="skeleton"></div></section>${trainingPanel(data.trainings)}</div>
       <section class="panel"><div class="panel-head"><h2>Recent payments</h2><a class="text-link" href="/profile.html#payment-history">Payment history ${icon("arrow-up-right")}</a></div>
-      ${paymentTable(data.payments, false, timezone)}</section>
+      <div data-recent-payments>${paymentTable(data.payments, false, timezone)}</div></section>
       <section class="panel"><div class="panel-head"><h2>Membership history</h2></div><div id="membership-history"><div class="skeleton"></div></div></section></div>`;
     history($("#membership-history"), "/user/memberships", (items) => Gym.membershipTable(items, timezone));
   }
@@ -153,7 +183,33 @@ Gym.pages.dashboard = async function memberSection({
   history($("#member-finance"), "/user/finance/entries", (rows) => Gym.table(["Reference", "Type", "Amount", "Date", "Status", "Receipt"],
     rows.map((row) => [esc(row._id), esc(row.type), Gym.money(row.amountPaise), date(row.date, timezone), status(row.status),
       row.type === "collection" && row.status === "paid" ? '<a class="text-link" href="/api/user/finance/receipts/' + esc(row._id) + '">PDF receipt</a>' : "—"]), "No cash collections or refunds"));
+  if (!profile) {
+    Gym.attendanceProgress({ $, api, content: main, signal, toast, onLive }, data.today);
+    Gym.memberUpdates({ $, api, content: main, signal, toast, onLive, dialog: viewDialog }, timezone);
+  }
   membershipPanel(data);
+  const card = document.createElement("section");
+  card.className = "panel membership-hero mt-3";
+  const renderCard = (data) => { card.innerHTML = '<div class="panel-head"><h2>GymPulse membership card</h2>' + Gym.avatar(data.user) +
+    '</div><h3>' + esc(data.user.name) + '</h3><p class="muted">Member ID · ' + esc(data.user._id) +
+    '</p><p>' + esc(data.membership?.planName || "No membership") + ' · ' +
+    (data.membership ? date(data.membership.expiresAt, timezone) + ' · ' + status(data.membershipStatus) : status("inactive")) +
+    '</p><a class="button secondary mt-3" href="/api/user/card/' + esc(data.user._id) + '">Download membership card</a>'; };
+  renderCard(data);
+  $("#membership-period").after(card);
+  onLive(["membership", "finance", "attendance"], async (topics) => {
+    const next = await api("/user/dashboard");
+    if (topics.has("membership") || topics.has("*")) {
+      membershipPanel(next);
+      renderCard(next);
+    }
+    if (!profile && (topics.has("attendance") || topics.has("*"))) {
+      main.querySelectorAll("[data-live-attendance]").forEach((el) => { el.textContent = next[el.dataset.liveAttendance]; });
+      $("[data-attendance-copy]").textContent = next.attendanceTotal ?
+        "See each recorded visit on your attendance calendar." : "Your first check-in will appear here.";
+    }
+    if (!profile && (topics.has("finance") || topics.has("*"))) $("[data-recent-payments]").innerHTML = paymentTable(next.payments, false, timezone);
+  });
   animate();
-  mountAttendanceCalendar($("#member-calendar"), data.today, { api, signal, state });
+  mountAttendanceCalendar($("#member-calendar"), data.today, { api, signal, state, onLive });
 };

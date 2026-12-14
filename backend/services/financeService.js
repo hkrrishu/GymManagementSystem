@@ -1,7 +1,9 @@
+const { publish } = require("./events");
 const mongoose = require("mongoose");
 const { createHash } = require("node:crypto");
 const { CashAccount, FinanceEntry, Membership, MembershipPlan, Payment, User } = require("../models");
 const lifecycle = require("./membershipService");
+const notices = require("./notifications");
 const cashfree = require("./cashfreeService");
 const { fail, id, integer, text } = require("../utils/validation");
 const { timestamp, dateKey } = require("../utils/dates");
@@ -32,10 +34,18 @@ async function once(operation, ownerId, data, userId, run) {
     return entry;
   };
   try {
-    return await mongoose.connection.transaction(async (session) => {
+    const { entry, created } = await mongoose.connection.transaction(async (session) => {
       await lifecycle.lockMemberships(userId, session);
-      return await prior(session) || run(session, { _id: reference, fingerprint });
+      const existing = await prior(session);
+      return existing ? { entry: existing } : { entry: await run(session, { _id: reference, fingerprint }), created: true };
     });
+    if (created) {
+      const topics = ["finance"];
+      if (operation === "purchase" || (entry.status === "paid" && entry.accessDecision === "revoke")) topics.push("membership");
+      if (entry.status !== "pending") topics.push("notifications");
+      publish(topics, userId);
+    }
+    return entry;
   } catch (error) {
     if (error.code !== 11000) throw error;
     const entry = await prior();
@@ -68,6 +78,10 @@ async function purchase(ownerId, body) {
     const membership = await lifecycle.activate(account, now, session);
     account.membershipId = membership._id;
     await account.save({ session });
+    await notices.record(userId, "membership:" + membership.id, "membership",
+      membership.purchaseType === "renewal" ? "Membership renewed" : "Membership activated", plan.name, session);
+    if (received) await notices.record(userId, "collection:" + operation._id, "payment", "Cash payment recorded", plan.name, session);
+    if (account.outstandingPaise) await notices.record(userId, "balance:" + operation._id, "dues", "Membership balance due", plan.name, session);
     return new FinanceEntry(snapshot(account, membership, ownerId, {
       ...operation, method: "cash", type: received ? "collection" : "grant", status: received ? "paid" : "unpaid",
       amountPaise: received, balanceAfter: account.outstandingPaise, date, note,
@@ -92,6 +106,8 @@ async function collect(ownerId, accountId, body) {
     current.outstandingPaise -= received;
     if (current instanceof CashAccount) current.receivedPaise += received;
     await current.save({ session });
+    await notices.record(current.userId, "collection:" + operation._id, "payment", "Cash payment recorded", current.planName, session);
+    if (!current.outstandingPaise) await notices.record(current.userId, "balance:" + operation._id, "dues", "Membership balance settled", current.planName, session);
     return new FinanceEntry(snapshot(current, membership, ownerId, {
       ...operation, method: "cash", type: "collection", status: "paid", amountPaise: received,
       balanceAfter: current.outstandingPaise, date, note,
@@ -99,6 +115,8 @@ async function collect(ownerId, accountId, body) {
   });
 }
 async function applyRefund(entry, account, session) {
+  await notices.record(entry.userId, "refund:" + entry.id, "refund", "Refund completed", entry.planName, session);
+  if (entry.chargeDecision === "due") await notices.record(entry.userId, "refund-balance:" + entry.id, "dues", "Membership balance reopened", entry.planName, session);
   if (entry.chargeDecision === "due") {
     account.outstandingPaise = (account.outstandingPaise || 0) + entry.amountPaise;
     await account.save({ session });
@@ -173,10 +191,10 @@ async function reconcileRefund(reference, submit = false) {
   const success = provider.refund_status === "SUCCESS";
   const failed = ["FAILED", "CANCELLED", "REJECTED"].includes(provider.refund_status);
   const date = new Date(provider.processed_at);
-  return mongoose.connection.transaction(async (session) => {
+  const { current, changed } = await mongoose.connection.transaction(async (session) => {
     await lifecycle.lockMemberships(entry.userId, session);
     const current = await FinanceEntry.findById(entry._id).session(session);
-    if (current.status !== "pending") return current;
+    if (current.status !== "pending") return { current };
     current.providerReference = provider.cf_refund_id == null ? undefined : String(provider.cf_refund_id);
     if (failed) current.status = "failed";
     if (success && provider.processed_at && Number.isFinite(+date)) {
@@ -184,7 +202,17 @@ async function reconcileRefund(reference, submit = false) {
       current.date = date;
       await applyRefund(current, await accountFor(payment._id, session), session);
     }
-    return current.save({ session });
+    await current.save({ session });
+    return { current, changed: current.status !== "pending" };
   });
+  if (changed) {
+    const topics = ["finance"];
+    if (current.status === "paid") {
+      topics.push("notifications");
+      if (current.accessDecision === "revoke") topics.push("membership");
+    }
+    publish(topics, current.userId);
+  }
+  return current;
 }
 module.exports = { purchase, collect, refund, reconcileRefund };

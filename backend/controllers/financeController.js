@@ -5,8 +5,24 @@ const { dayAt, dateKey } = require("../utils/dates");
 const { timezone } = require("../utils/config");
 const { fail, id, paginated, paging, search } = require("../utils/validation");
 
-exports.purchase = async (req, res) => res.status(201).json(await finance.purchase(req.user._id, req.body));
-exports.collect = async (req, res) => res.status(201).json(await finance.collect(req.user._id, req.params.id, req.body));
+async function cashEmail(entry) {
+  if (entry.type !== "collection") return;
+  try {
+    const [user, membership] = await Promise.all([User.findById(entry.userId), Membership.findById(entry.membershipId)]);
+    if (user) await require("../services/notifications").deliverOnce("cash:" + entry.id, "payment", user, membership,
+      { method: "cash", amountPaise: entry.amountPaise, transactionId: entry.id, balanceAfter: entry.balanceAfter });
+  } catch (error) { console.error("Cash email:", error.name); }
+}
+exports.purchase = async (req, res) => {
+  const entry = await finance.purchase(req.user._id, req.body);
+  res.status(201).json(entry);
+  await cashEmail(entry);
+};
+exports.collect = async (req, res) => {
+  const entry = await finance.collect(req.user._id, req.params.id, req.body);
+  res.status(201).json(entry);
+  await cashEmail(entry);
+};
 exports.refund = async (req, res) => res.status(201).json(await finance.refund(req.user._id, req.params.id, req.body));
 exports.verify = async (req, res) => res.json(await finance.reconcileRefund(req.params.reference, true));
 
@@ -55,13 +71,17 @@ function transactions(query) {
   for (const [value, choices] of [[query.method, ["cash", "cashfree"]], [query.status, ["paid", "pending", "failed", "cancelled", "unpaid"]]]) {
     if (value && !choices.includes(value)) fail(400, "Invalid finance filter");
   }
+  // Include the full range of UTC offsets before applying the exact gym-local day filter.
+  const near = { $gte: new Date(Date.parse(from) - 86400000), $lt: new Date(Date.parse(to) + 172800000) };
   const online = [
+    { $match: { $or: [{ paidAt: near }, { paidAt: null, createdAt: near }] } },
     { $project: {
       _id: 1, reference: "$orderId", paymentId: "$_id", userId: 1, memberName: 1, planName: 1, status: 1,
       amountPaise: 1, date: { $ifNull: ["$paidAt", "$createdAt"] }, type: { $literal: "collection" }, method: { $literal: "cashfree" },
     } },
   ];
   return { from, to, pipeline: [
+    { $match: { date: near } },
     { $project: { _id: 1, reference: "$_id", membershipId: 1, paymentId: 1, userId: 1, memberName: 1, planName: 1,
       date: 1, type: 1, method: 1, amountPaise: 1, status: 1, source: 1, providerReference: 1, ownerId: 1, note: 1, chargeDecision: 1, accessDecision: 1 } },
     { $unionWith: { coll: Payment.collection.name, pipeline: online } },
@@ -136,3 +156,6 @@ exports.receipt = async (req, res) => {
   res.attachment(receipt.filename(reference, memberName, entry.date)).type("application/pdf");
   receipt.render(res, entry, membership, memberName, reference);
 };
+
+exports.transactions = transactions;
+exports.rowDetails = rowDetails;

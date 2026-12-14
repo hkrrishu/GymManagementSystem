@@ -283,3 +283,57 @@ A clean `npm install` and `npm start` passed on Node.js 22.24.0. All 11 automate
 ### Phase 2 verification
 
 All 13 tests passed on Node.js 22 with an isolated MongoDB replica set. The finance tests cover full, partial and unpaid cash activation, duplicate and concurrent collections, refund limits and state changes, explicit revocation, receipt access, cash reports, and CSV escaping. Chrome verified the owner cash grant and collection flows, receipt links, and existing dashboard navigation. Cashfree responses were verified with fixtures. Live refunds and Brevo delivery require sandbox or production account testing.
+
+## Password reset, profile and membership cards
+
+The login page links to **Forgot password**. Reset responses are generic. GymPulse sends a 15-minute, single-use link through Brevo using `APP_URL`. The database stores only a hash of the token. A successful reset invalidates the account’s current sessions.
+
+Members can edit their emergency contact and optionally provide a date of birth. Photo upload accepts non-animated JPEG, PNG and WebP up to 2 MB and uses Sharp to decode and normalize the content to JPEG. Photos are stored privately. The API delivers them only to the member or an authorized owner, and the UI falls back to initials. Members and owners can download a membership card showing the current period, or the last applicable period if coverage has ended.
+
+For photos, configure `AWS_REGION` and `AWS_PROFILE_BUCKET` and give the application AWS credentials through the default SDK credential chain. Block public access on the bucket. Limit the app identity to `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` under the bucket’s `gympulse/profile/` prefix. [AWS SDK for JavaScript S3 guide](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_s3_code_examples.html)
+
+The PDF invoices group member, membership, and payment details and use gym-local dates in the sanitized filenames. The receipt authorization and stored financial values are unchanged.
+
+## Gym operations and notifications
+
+Owners manage announcements, rules, closure ranges, and weekly opening hours from **Gym operations**. Announcements become visible on their publication date after publishing and remain visible through their optional expiry date. Rules and announcements can be archived. Weekly schedules use dated versions and start no earlier than the next gym day. Future schedules and closures can be edited before they apply.
+
+Members see published gym updates and use the notification bell to review and mark their records as read. Financial and membership events create notifications in the same database transaction as the underlying operation. Live announcements, upcoming closures, and relevant membership expiry notices enter the member’s inbox when it is next loaded. This phase uses standard API requests.
+
+The existing reminder job skips periods with a scheduled successor and sends birthday greetings on the gym-local birthday for members who provided a date. Cash collections reuse the payment confirmation template. Scheduled emails and payment confirmations use persistent delivery keys. A recorded send attempt is retained, including a failed attempt, to avoid duplicate delivery after an ambiguous provider response. Use `npm run reminders:run` for a manual pass, or enable the existing cron setting for automatic runs.
+
+## Attendance goals and achievements
+
+Streaks count consecutive opening days from actual attendance records. Closures and scheduled closed weekdays are excluded, and a missed check-in can break the current streak only after that gym calendar day has ended. Days before the first configured schedule are treated as open because the system has no earlier schedule history. The existing check-in endpoint continues to follow membership eligibility.
+
+The default monthly target is 20 visits, capped at the number of opening days for that month. Members can set targets for current and future months. Saved past targets remain available. Goal progress counts opening-day visits. Total-visit badges count all recorded visits. Achievements are derived from attendance and goals on read, so owner corrections can remove an achievement that no longer qualifies.
+
+### Roadmap storage
+
+The user model gained optional private profile fields and an expiring reset-token hash with a sparse unique index. New collections store dated gym operations, notifications, email delivery keys, and monthly attendance goals. The schedule effective date and member/month goal have unique indexes. Notification indexes cover member ordering and unread lookups. Existing records require no migration.
+
+`@aws-sdk/client-s3` handles private storage and `sharp` validates and normalizes images. The existing PDFKit dependency renders invoices and membership cards. Live S3, Brevo, and Cashfree operations require the associated external accounts.
+
+## Owner analytics and reports
+
+Open **Analytics** and choose gym-local dates and a daily, ISO weekly, monthly or yearly grouping. The preceding comparison period contains the same number of calendar days. Gross includes completed collections from Cashfree and cash. Refunds include completed refunds. Net is gross minus completed refunds. These figures measure collections. Outstanding dues show the current unpaid balance independently of the collection dates. The payment-method filter applies to transaction series.
+
+- **Registered members** includes deactivated accounts. **Inactive accounts** counts only deactivated accounts. Active and expired membership counts use each member’s latest started, non-revoked period. Upcoming periods begin contributing when they start.
+- **On-time renewal rate** counts non-revoked periods expiring in the selected range whose successor started at or before the expiry, divided by non-revoked periods that have already expired in that range.
+- **30-day retention** uses only expiries at least 30 days old. It counts those members whose next period started within 30 days of expiry. Both rates display a dash when the denominator is zero.
+- **Inactive attendance** shows holders of a current membership with no check-in in the last 30 gym-local calendar days. Members without any check-in enter this list once their current membership has run for 30 days. The overview shows up to 25 approaching expiries and 25 inactive-attendance records.
+- CSV, XLSX and print previews support members, memberships, payments, dues, attendance and analytics. Exports include up to 5,000 matching rows per request and neutralize spreadsheet formulas in text fields. Narrow the reporting dates or search if the export exceeds this limit. Monetary amounts in downloads are integer paise. The date filter follows registration, membership start, payment, balance creation or check-in dates respectively.
+
+## Member support and gym tours
+
+Members can submit feedback or complaints with an optional rating, and view the owner’s response. Support tickets have separate references and retain the member–owner conversation. Owners can update ticket status and reply. Members receive in-app notifications for owner replies and status changes. A ticket accepts up to 200 replies. Members can open a new ticket if further discussion is needed.
+
+Visitors can request a tour from the public homepage. Configure opening hours in **Gym operations** before accepting requests. Tours start on the hour or half-hour, last 30 minutes, and must fit the effective opening hours in the gym timezone within the next 90 days. Holiday closures take precedence. A request starts pending. Owners manage approvals, rejections, rescheduling, cancellations and completion in **Gym tours**. Only one tour can be approved per slot. Duplicate requests using the same email and requested slot are rejected. Existing Brevo credentials enable branded request and status emails. The request and status are saved independently of email delivery.
+
+The new feedback, ticket and tour collections and indexes initialize through the normal database setup. No data migration or new environment variables are required. Existing MongoDB replica set support is required for transactional support notifications.
+
+## Live dashboard updates
+
+Authenticated dashboards open one native EventSource connection to `/api/events`. Events contain only lists of changed data categories. The active section refreshes affected API data, and reconnecting refreshes its registered data to recover events missed during the disconnect. Owner notifications and member-specific refreshes use different audiences. Streams send a heartbeat every 20 seconds, expire with the session and support up to four connections per account and 250 per process.
+
+The broadcaster is in memory and serves a single Express process. Horizontal scaling requires coordination between processes for each dashboard to receive writes from every instance. If using a reverse proxy, keep SSE response buffering disabled and configure its idle timeout above the heartbeat interval.

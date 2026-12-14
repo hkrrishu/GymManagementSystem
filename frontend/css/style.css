@@ -452,3 +452,31 @@ input::placeholder,textarea::placeholder{color:var(--dim)}
 .membership-benefits{display:grid;gap:5px;margin:8px 0;color:var(--muted)}
 .membership-benefits li{display:flex;align-items:baseline;gap:7px;overflow-wrap:anywhere}
 .membership-benefits .icon{color:var(--accent)}
+
+.profile-avatar{position:relative;overflow:hidden}
+.profile-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.notice-copy{white-space:pre-wrap;overflow-wrap:anywhere}
+.form-actions [aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.attendance-badge.earned{border-color:var(--accent-border);background:var(--green-panel)}
+.attendance-badge:not(.earned) .feature-icon{color:var(--muted);background:var(--raised)}
+
+.gym-report-print{display:none}
+@media print{
+ body.printing-gym-report > *:not(.gym-report-print){display:none!important}
+ body.printing-gym-report{background:#fff;color:#111}
+ body.printing-gym-report .gym-report-print{display:block;color:#111;font-size:9pt}
+ body.printing-gym-report .gym-report-print *{visibility:visible;color:#111}
+ .gym-report-print .table-scroll{overflow:visible}
+ .gym-report-print .data-table{table-layout:fixed}
+ .gym-report-print .data-table th{white-space:normal;overflow-wrap:anywhere}
+ .gym-report-print tbody tr{break-inside:avoid}
+ .gym-report-print .data-table :is(th,td){border-bottom:1px solid #bbb}
+}
+
+.support-panel { margin-block-start: 1rem; }
+.support-panel .filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-block-end: 1rem; }
+.support-panel .filters .field { flex: 1 1 9rem; }
+.support-message { padding: .8rem 0; overflow-wrap: anywhere; }
+.support-message p { white-space: pre-wrap; }
+.tour-form { max-width: 44rem; margin: 0 auto; }
+.gym-report-print .report-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }

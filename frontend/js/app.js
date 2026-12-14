@@ -20,10 +20,11 @@
   const brand = () => '<a class="brand" href="/" aria-label="GymPulse home"><img src="/assets/logo.svg" alt=""><span class="brand-text">GymPulse</span></a>';
   async function api(path, options = {}) {
     const { method = "GET", body, signal } = options;
+    const binary = body instanceof Blob;
     const response = await fetch("/api" + path, {
       method, signal, credentials: "same-origin",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined ? undefined : { "Content-Type": binary ? "application/octet-stream" : "application/json" },
+      body: body === undefined || binary ? body : JSON.stringify(body),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) throw Object.assign(new Error(data?.message || "The request could not be completed"), { status: response.status });
@@ -49,7 +50,7 @@
     if (typeof path !== "string" || !path.startsWith("/") || /^\/[/\\]/.test(path)) return home(user);
     const url = new URL(path, location.origin);
     const allowed = user.role === "admin" ? ["/admin.html"] : [
-      "/attendance.html", "/dashboard.html", "/profile.html", "/membership.html", "/trainers.html", "/payment-success.html",
+      "/attendance.html", "/dashboard.html", "/profile.html", "/membership.html", "/trainers.html", "/payment-success.html", "/support.html",
     ];
     return url.origin === location.origin && allowed.includes(url.pathname) ? url.pathname + url.search + url.hash : home(user);
   }
@@ -87,17 +88,27 @@
   function footer() {
     const host = $("[data-footer]");
     if (host) host.innerHTML = `<div class="shell footer-inner"><div>${brand()}<p>Train. Track. Transform.</p></div>
-      <nav class="footer-links" aria-label="Footer"><a href="/#features">Features</a><a href="/membership.html">Memberships</a><a href="/trainers.html">Trainers</a><a href="/attendance.html">Check in</a></nav></div>`;
+      <nav class="footer-links" aria-label="Footer"><a href="/#features">Features</a><a href="/membership.html">Memberships</a><a href="/trainers.html">Trainers</a><a href="/attendance.html">Check in</a><a href="/#gym-tour">Book a tour</a></nav></div>`;
   }
 
   const ownerSections = [
-    ["overview", "Overview", "layout-dashboard"], ["members", "Members", "users"], ["plans", "Membership plans", "ticket"],
+    ["overview", "Overview", "layout-dashboard"], ["analytics", "Analytics", "activity"], ["operations", "Gym operations", "settings"], ["members", "Members", "users"], ["plans", "Membership plans", "ticket"],
     ["trainers", "Trainers", "dumbbell"], ["attendance", "Attendance", "calendar-check"], ["payments", "Payments", "wallet"],
+    ["support", "Member support", "circle-help"], ["tours", "Gym tours", "calendar"],
   ];
   const memberSections = [
     ["/dashboard.html", "Overview", "layout-dashboard"], ["/membership.html", "Memberships", "ticket"],
     ["/trainers.html", "Trainers", "dumbbell"], ["/attendance.html", "Check in", "scan-line"], ["/profile.html", "Profile", "user-round"],
+    ["/support.html", "Support", "circle-help"],
   ];
+
+  function avatar(user) {
+    return '<span class="avatar profile-avatar" aria-hidden="true">' + esc(initials(user.name)) +
+      (user.photoUrl ? '<img src="' + esc(user.photoUrl) + '" alt="">' : "") + '</span>';
+  }
+  document.addEventListener("error", (event) => {
+    if (event.target.matches?.(".profile-avatar img")) event.target.remove();
+  }, true);
 
   function workspace(user) {
     document.body.classList.add("workspace");
@@ -116,7 +127,7 @@
       <div class="workspace-content"><header class="workspace-top"><div>
         <button type="button" class="icon-button workspace-mobile-open" data-workspace-menu aria-label="Open navigation" aria-expanded="false" aria-controls="workspace-nav">${icon("menu")}</button>
         <button type="button" class="icon-button workspace-collapse" data-workspace-collapse aria-label="Collapse sidebar" aria-expanded="true" aria-controls="workspace-nav">${icon("panel-left")}</button>
-        <span class="crumb"></span></div><div><span class="avatar" aria-hidden="true">${esc(initials(user.name))}</span><span class="top-name">${esc(user.name)}</span></div></header></div></div>`);
+        <span class="crumb"></span></div><div>${avatar(user)}<span class="top-name">${esc(user.name)}</span></div></header></div></div>`);
     $(".workspace-content").append(main);
     main.className = "workspace-main";
     stopHeader?.();
@@ -190,7 +201,8 @@
   function status(value) {
     const labels = { unpaid: "Unpaid", revoked: "Revoked", none: "No membership", active: "Active", expiring: "Expiring", expired: "Expired", pending: "Pending",
       paid: "Paid", failed: "Failed", inactive: "Deactivated", cancelled: "Cancelled", upcoming: "Upcoming",
-      requested: "Interest recorded", purchased: "Purchased" };
+      requested: "Interest recorded", purchased: "Purchased", open: "Open", reviewed: "Reviewed", "in-progress": "In progress",
+      resolved: "Resolved", closed: "Closed", approved: "Approved", rejected: "Rejected", completed: "Completed" };
     return '<span class="status ' + esc(value) + '"><span class="status-dot"></span>' + esc(labels[value] || value) + "</span>";
   }
 
@@ -356,6 +368,6 @@
   header();
   footer();
   setIcons();
-  window.Gym = { $, all, esc, icon, reduced, money, date, time, dateKey, api, session, home, nextPath, loginUrl, workspace, toggleWorkspace, initials, ownerSections, memberSections, pages: {},
+  window.Gym = { $, all, esc, icon, reduced, money, date, time, dateKey, api, session, home, nextPath, loginUrl, workspace, toggleWorkspace, initials, avatar, ownerSections, memberSections, pages: {},
     toast, busy, feedback, validatePassword, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, benefitsList, membershipTable, paymentTable, attendanceTable, errorPanel };
 })();

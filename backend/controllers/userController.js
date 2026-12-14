@@ -4,13 +4,14 @@ const { startSession, clearSession } = require("../middleware/auth");
 const { notify } = require("../services/emailService");
 const { timezone, jwtSecret } = require("../utils/config");
 const lifecycle = require("../services/membershipService");
-const { dayAt, dayMs, membershipStatus } = require("../utils/dates");
+const { dayAt, dateKey, dayMs, membershipStatus } = require("../utils/dates");
 const validate = require("../utils/validation");
 
 function profile(user) {
   return {
     _id: user._id, name: user.name, email: user.email, phone: user.phone, role: user.role,
     active: user.active, createdAt: user.createdAt,
+    photoUrl: user.photoKey ? "/api/user/photo/" + user._id : null,
   };
 }
 
@@ -45,7 +46,7 @@ async function memberOverview(user) {
   ]);
   const membership = periods.current || last;
   return {
-    user: profile(user), membership, trainings, attendanceTotal, monthAttendance, payments, today, timezone,
+    user: privateProfile(user), membership, trainings, attendanceTotal, monthAttendance, payments, today, timezone,
     upcoming: periods.upcoming, renewal: periods.renewal, serverNow: now,
     membershipStatus: membershipStatus(membership, now),
     remainingDays: membership ? Math.max(0, Math.ceil((+membership.expiresAt - +now) / dayMs)) : 0,
@@ -80,10 +81,28 @@ exports.logout = async (req, res) => {
   res.json({ success: true });
 };
 
-exports.getProfile = (req, res) => res.json({ user: profile(req.user) });
+function privateProfile(user) {
+  return { ...profile(user), emergencyName: user.emergencyName, emergencyRelationship: user.emergencyRelationship,
+    emergencyPhone: user.emergencyPhone, birthDate: user.birthDate };
+}
+
+exports.getProfile = (req, res) => res.json({ user: privateProfile(req.user) });
 exports.updateProfile = async (req, res) => {
-  const user = await User.findByIdAndUpdate(req.user._id, fields(req.body), { runValidators: true, returnDocument: "after" });
-  res.json({ user: profile(user) });
+  const updates = fields(req.body);
+  if (req.user.role === "user") {
+    for (const [name, max] of [["emergencyName", 80], ["emergencyRelationship", 50]]) {
+      if (req.body[name] !== undefined) updates[name] = validate.text(req.body[name], name, max, true);
+    }
+    if (req.body.emergencyPhone !== undefined) updates.emergencyPhone = req.body.emergencyPhone === "" ? "" : validate.phone(req.body.emergencyPhone);
+    if (req.body.birthDate !== undefined) {
+      updates.birthDate = req.body.birthDate === "" ? "" : dateKey(req.body.birthDate);
+      if (updates.birthDate > dayAt() || (updates.birthDate && updates.birthDate < "1900-01-01")) validate.fail(400, "Enter a valid date of birth");
+    }
+  }
+  const update = { $set: updates };
+  if (updates.email !== req.user.email) update.$unset = { resetDigest: 1, resetExpiresAt: 1 };
+  const user = await User.findByIdAndUpdate(req.user._id, update, { runValidators: true, returnDocument: "after" }).select("+photoKey");
+  res.json({ user: privateProfile(user) });
 };
 exports.dashboard = async (req, res) => res.json(await memberOverview(req.user));
 exports.paymentHistory = async (req, res) =>

@@ -422,4 +422,204 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.equal(full.data.balanceAfter, 0);
     assert.equal(await Membership.countDocuments({ userId: fullMember.id }), 1);
   });
+
+  await t.test("password reset, private profile, photo validation and membership card", async (sub) => {
+    const { createHash } = require("node:crypto");
+    const { User } = require("../models");
+    const photos = require("../services/profilePhotos");
+    const member = await addMember({ ...regularUser, email: "profile@example.test" });
+    const signin = (password) => post("/user/login", { identifier: member.email, password });
+    const login = await signin(regularUser.password);
+    const token = "a".repeat(64);
+    const resetDigest = createHash("sha256").update(token).digest("hex");
+    const message = await post("/user/forgot-password", { email: "missing@example.test" });
+    assert.deepEqual((await post("/user/forgot-password", { email: member.email })).data, message.data);
+    await User.updateOne({ _id: member._id }, { resetDigest, resetExpiresAt: new Date(Date.now() - 1000) });
+    const reset = () => post("/user/reset-password", { token, password: "replacement-pass" });
+    assert.equal((await reset()).status, 400);
+    await User.updateOne({ _id: member._id }, { resetExpiresAt: new Date(Date.now() + 60_000) });
+    assert.equal((await reset()).status, 200);
+    assert.equal((await reset()).status, 400);
+    assert.equal((await get("/user/profile", login.cookie)).status, 401);
+    const { cookie } = await signin("replacement-pass");
+    const changed = await put("/user/profile", { ...regularUser, email: member.email, emergencyName: "Asha",
+      emergencyPhone: "9876543211", emergencyRelationship: "Sibling", birthDate: "1995-07-01" }, cookie);
+    assert.equal(changed.data.user.emergencyRelationship, "Sibling");
+    const fixture = await require("sharp")({ create: { width: 16, height: 16, channels: 3, background: "green" } }).webp().toBuffer();
+    const objects = new Map();
+    sub.mock.method(photos, "upload", async (_, bytes) => {
+      const key = randomUUID(); objects.set(key, bytes); return key;
+    });
+    sub.mock.method(photos, "read", async (key) => objects.get(key));
+    sub.mock.method(photos, "remove", async (key) => objects.delete(key));
+    const upload = (bytes) => fetch(host + "/api/user/photo", { method: "PUT", body: bytes,
+      headers: { Cookie: cookie, "Content-Type": "image/jpeg" } });
+    assert.equal((await upload(Buffer.from("fake image"))).status, 400);
+    assert.equal((await upload(fixture)).status, 200);
+    assert.equal((await upload(fixture)).status, 200);
+    assert.equal(objects.size, 1);
+    const protectedGet = (path, authorization) => fetch(host + "/api/user/" + path + "/" + member.id, { headers: { Cookie: authorization } });
+    const other = await post("/user/login", { identifier: secondUser.email, password: secondUser.password });
+    assert.equal((await protectedGet("photo", other.cookie)).status, 404);
+    assert.equal((await protectedGet("photo", owner.cookie)).headers.get("content-type"), "image/jpeg");
+    assert.equal((await protectedGet("card", other.cookie)).status, 404);
+    const card = await protectedGet("card", cookie);
+    assert.equal(Buffer.from(await card.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
+    assert.equal((await remove("/user/photo", cookie)).status, 200);
+    assert.equal(objects.size, 0);
+  });
+
+  await t.test("gym publication, timezone dates and notification read state", async () => {
+    const { shiftDay } = require("../utils/dates");
+    const { GymOperation } = require("../models");
+    const { record } = require("../services/notifications");
+    const member = await addMember({ ...regularUser, email: "updates@example.test" });
+    const { cookie } = await post("/user/login", { identifier: member.email, password: regularUser.password });
+    const today = dayAt();
+    const tomorrow = shiftDay(today, 1);
+    assert.equal((await post("/admin/gym/rule", { title: "Rule", message: "Bring a towel" }, cookie)).status, 403);
+    const draft = await post("/admin/gym/announcement", { title: "New classes", message: "<b>Literal content</b>", starts: today, ends: today }, owner.cookie);
+    assert.equal(draft.status, 201);
+    assert.equal((await get("/user/gym", cookie)).data.announcements.length, 0);
+    const publish = (document) => post("/admin/gym/announcement/" + document.data._id + "/visibility", { action: "publish" }, owner.cookie);
+    assert.equal((await publish(draft)).status, 200);
+    assert.equal((await publish(draft)).status, 200);
+    const expired = await post("/admin/gym/announcement", { title: "Old classes", message: "Previously published",
+      starts: shiftDay(today, -2), ends: shiftDay(today, -1) }, owner.cookie);
+    await publish(expired);
+    const closure = await post("/admin/gym/closure", { title: "Holiday", starts: tomorrow, ends: tomorrow }, owner.cookie);
+    assert.equal(closure.status, 201);
+    const upcoming = await get("/user/gym", cookie);
+    assert.equal(upcoming.data.announcements.length, 1);
+    assert.equal(upcoming.data.announcements[0].message, "<b>Literal content</b>");
+    assert.equal(upcoming.data.closures[0].starts, tomorrow);
+    assert.equal((await post("/admin/gym/schedule", { starts: today, hours: [] }, owner.cookie)).status, 400);
+    const schedule = await post("/admin/gym/schedule", { starts: tomorrow, hours: [{ weekday: 1, opens: "06:00", closes: "20:00" }] }, owner.cookie);
+    assert.equal(schedule.status, 201);
+    assert.equal(await GymOperation.countDocuments({ kind: "schedule" }), 1);
+    const observations = await Promise.all(Array.from({ length: 3 }, () => record(member._id, "test:payment", "payment", "Payment fixture")));
+    assert.equal(observations.length, 3);
+    assert.equal((await get("/user/notifications?limit=2", cookie)).data.total, 3);
+    assert.equal((await get("/user/notifications", cookie)).data.unread, 3);
+    assert.equal((await post("/user/notifications/read", {}, cookie)).status, 200);
+    assert.equal((await get("/user/notifications", cookie)).data.unread, 0);
+  });
+
+  await t.test("monthly goals and badges reflect actual owner attendance corrections", async () => {
+    const member = await addMember({ ...regularUser, email: "goals@example.test" });
+    const { cookie } = await post("/user/login", { identifier: member.email, password: regularUser.password });
+    const today = dayAt();
+    const month = today.slice(0, 7);
+    const goal = (target) => put("/attendance/goal", { month, target, userId: ash.data.user._id }, cookie);
+    assert.equal((await goal(100)).status, 400);
+    assert.equal((await goal(1)).data.monthly.target, 1);
+    const timestamp = new Date(Date.now() - 1000);
+    const row = await Attendance.create({ userId: member._id, attendanceDate: today, checkedInAt: timestamp,
+      source: "admin", recordedBy: member._id });
+    const progress = async () => (await get("/attendance/progress?month=" + month, cookie)).data;
+    const achieved = await progress();
+    assert.equal(achieved.monthly.completed, 1);
+    assert.equal(achieved.monthly.percentage, 100);
+    assert.ok(achieved.badges.find((badge) => badge.key === "first").earnedOn);
+    assert.ok(achieved.badges.find((badge) => badge.key === "month").earnedOn);
+    assert.equal((await remove("/admin/attendance/" + row.id, owner.cookie)).status, 200);
+    const corrected = await progress();
+    assert.equal(corrected.monthly.completed, 0);
+    assert.equal(corrected.monthly.target, 1);
+    assert.equal(corrected.badges.find((badge) => badge.key === "month").earnedOn, null);
+    assert.equal((await get("/attendance/progress")).status, 401);
+  });
+  await t.test("owner analytics and safe report exports", async () => {
+    assert.equal((await get("/admin/analytics")).status, 401);
+    assert.equal((await get("/admin/analytics?from=invalid", owner.cookie)).status, 400);
+    const result = await get("/admin/analytics", owner.cookie);
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+    assert.equal(result.data.finance.net, result.data.finance.gross - result.data.finance.refunds);
+    assert.ok(result.data.members.registered > 0);
+    const headers = { Cookie: owner.cookie };
+    const csv = await fetch(host + "/api/admin/reports/members?format=csv", { headers });
+    assert.equal(csv.status, 200);
+    assert.match(await csv.text(), /"'=Finance Fixture/);
+    const file = await fetch(host + "/api/admin/reports/analytics?format=xlsx", { headers });
+    assert.equal(file.status, 200);
+    assert.match(file.headers.get("content-disposition"), /GymPulse_analytics_.*xlsx/);
+    assert.equal(Buffer.from(await file.arrayBuffer()).subarray(0, 2).toString(), "PK");
+    const finance = await get("/admin/analytics?grouping=weekly&method=cash", owner.cookie);
+    assert.equal(finance.status, 200);
+    assert.equal(finance.data.finance.gross, finance.data.finance.cash);
+    assert.equal(finance.data.finance.cashfree, 0);
+    for (const kind of ["members", "memberships", "attendance", "payments", "dues", "analytics"]) {
+      assert.equal((await get("/admin/reports/" + kind + "?format=preview", owner.cookie)).status, 200, kind);
+    }
+  });
+  await t.test("independent feedback and ticket replies are scoped to their member", async () => {
+    const member = await post("/user/login", { identifier: secondUser.email, password: secondUser.password });
+    assert.equal(member.status, 200);
+    const another = await post("/user/login", { identifier: "goals@example.test", password: regularUser.password });
+    const feedback = await post("/user/feedback", { category: "complaint", subject: "Feedback fixture", message: "Original", rating: 4 }, member.cookie);
+    assert.equal(feedback.status, 201);
+    assert.equal((await get("/user/feedback", another.cookie)).data.total, 0);
+    assert.equal((await put("/admin/feedback/" + feedback.data._id, { status: "resolved", response: "Reviewed" }, member.cookie)).status, 403);
+    assert.equal((await put("/admin/feedback/" + feedback.data._id, { status: "resolved", response: "Reviewed" }, owner.cookie)).status, 200);
+    assert.equal((await get("/user/feedback", member.cookie)).data.items[0].response, "Reviewed");
+    const ticket = await post("/user/tickets", { category: "account", subject: "Access question", description: "Original" }, member.cookie);
+    assert.equal(ticket.status, 201);
+    const path = "/tickets/" + ticket.data._id;
+    assert.equal((await get("/user" + path, another.cookie)).status, 404);
+    assert.equal((await put("/admin" + path, { status: "in-progress", message: "From owner" }, owner.cookie)).status, 200);
+    const reply = await put("/user" + path, { message: "From member" }, member.cookie);
+    assert.deepEqual(reply.data.replies.map((entry) => entry.author), ["owner", "member"]);
+    assert.equal((await get("/user/notifications", member.cookie)).data.items.some((item) => item.category === "support"), true);
+  });
+
+  await t.test("tour schedule, duplicates, private contacts and concurrent approval", async () => {
+    const { dayAt, shiftDay } = require("../utils/dates");
+    const start = shiftDay(dayAt(), 2);
+    const date = shiftDay(start, 1);
+    assert.equal((await post("/admin/gym/schedule", { starts: start, hours: Array.from({ length: 7 }, (_, weekday) => ({
+      weekday, opens: "07:00", closes: "20:00",
+    })) }, owner.cookie)).status, 201);
+    const form = { name: "Tour visitor", email: "tour@example.test", phone: "9876543219", date, time: "12:00" };
+    assert.equal((await post("/tours", { ...form, date: shiftDay(dayAt(), -1) })).status, 400);
+    assert.equal((await post("/tours", { ...form, time: "20:00" })).status, 409);
+    const first = await post("/tours", form);
+    assert.equal(first.status, 201);
+    assert.equal(first.data.email, undefined);
+    assert.equal((await post("/tours", form)).status, 409);
+    assert.equal((await post("/tours", { ...form, email: "tour2@example.test" })).status, 201);
+    assert.equal((await get("/admin/tours")).status, 401);
+    const listing = await get("/admin/tours", owner.cookie);
+    const result = await Promise.all(listing.data.items.map((item) => put("/admin/tours/" + item._id, { action: "approve" }, owner.cookie)));
+    assert.deepEqual(result.map((entry) => entry.status).sort(), [200, 409]);
+  });
+  await t.test("live streams require authentication and isolate private events", async () => {
+    assert.equal((await get("/events")).status, 401);
+    const member = await post("/user/login", { identifier: secondUser.email, password: secondUser.password });
+    const another = await post("/user/login", { identifier: "goals@example.test", password: regularUser.password });
+    const sockets = [];
+    async function connectStream(cookie) {
+      const controller = new AbortController();
+      sockets.push(controller);
+      const response = await fetch(host + "/api/events", { headers: { Cookie: cookie }, signal: controller.signal });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type"), /text\/event-stream/);
+      const reader = response.body.getReader();
+      await reader.read();
+      return async () => new TextDecoder().decode((await reader.read()).value);
+    }
+    try {
+      const [readOwner, readMember, readOther] = await Promise.all([owner.cookie, member.cookie, another.cookie].map(connectStream));
+      const pending = Promise.all([readOwner(), readMember()]);
+      const ticket = await post("/user/tickets", { category: "account", subject: "Live fixture", description: "Private" }, member.cookie);
+      assert.equal(ticket.status, 201);
+      const frames = await pending;
+      for (const frame of frames) assert.equal(frame, 'event: change\ndata: ["support"]\n\n');
+      const other = readOther();
+      const { publish } = require("../services/events");
+      publish(["gym"], undefined, { global: true });
+      assert.equal(await other, 'event: change\ndata: ["gym"]\n\n');
+    } finally {
+      sockets.forEach((socket) => socket.abort());
+    }
+  });
 });

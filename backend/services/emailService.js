@@ -3,9 +3,13 @@ const { dayAt } = require("../utils/dates");
 
 let client;
 const templates = {
+  tourBooked: { title: "GymPulse tour request received", description: "Your tour request is pending. We will email you when its status changes.", button: "Visit GymPulse", path: "/#gym-tour" },
+  tourStatus: { title: "GymPulse tour update", description: "Your requested visit details are below.", button: "Visit GymPulse", path: "/#gym-tour" },
+  birthday: { title: "Happy birthday from GymPulse", description: "Wishing you a wonderful birthday and a great year ahead.", button: "Visit GymPulse", path: "/dashboard.html" },
+  reset: { title: "Reset your password", description: "This single-use link expires after 15 minutes.", button: "Reset password", path: "/reset-password.html" },
   welcome: { title: "Welcome to GymPulse", description: "Your member account is ready. Explore the available memberships and check in when you train.", button: "Explore memberships", path: "/membership.html" },
   activation: { title: "Your membership is active", description: "Your verified payment has activated your gym membership. You can now check in at the gym.", button: "View membership", path: "/dashboard.html" },
-  payment: { title: "Payment confirmed", description: "GymPulse has verified your Cashfree payment. Your transaction details are below.", button: "View payment history", path: "/profile.html#payment-history" },
+  payment: { title: "Payment confirmed", description: "Your membership payment has been recorded. Your transaction details are below.", button: "View payment history", path: "/profile.html#payment-history" },
   reminder: { title: "Your membership ends soon", description: "Review your expiry date and the plans available at the gym.", button: "View account", path: "/dashboard.html" },
   renewal: { title: "Membership renewed", description: "Your confirmed renewal dates are below.", button: "View membership", path: "/dashboard.html" },
 };
@@ -16,11 +20,17 @@ const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (character) =>
 
 const money = (paise) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(paise / 100);
 
-function emailTemplate(type, user, membership, payment) {
+function emailTemplate(type, user, membership, payment, actionPath) {
   const template = templates[type];
   const fields = [];
+  if (type === "tourBooked" || type === "tourStatus") {
+    fields.push(["Date", user.date], ["Start time", user.time], ["Timezone", timezone], ["Status", user.status]);
+  }
   if (membership) fields.push(["Plan", membership.planName], ["Starts", dayAt(membership.startsAt)], ["Expires", dayAt(membership.expiresAt)], ["Timezone", timezone]);
-  if (payment) fields.push(["Amount paid", money(payment.amountPaise)], ["Transaction", payment.transactionId]);
+  if (payment) {
+    fields.push(["Amount paid", money(payment.amountPaise)], ["Transaction", payment.transactionId]);
+    if (payment.method === "cash") fields.push(["Method", "Cash"], ["Balance after payment", money(payment.balanceAfter)]);
+  }
   const rows = fields.map(([label, value]) =>
     '<tr><td style="padding:10px 0;color:#496357;border-bottom:1px solid #dce8df">' + escape(label) +
     '</td><td align="right" style="padding:10px 0;border-bottom:1px solid #dce8df"><strong>' + escape(value) + "</strong></td></tr>").join("");
@@ -32,7 +42,7 @@ function emailTemplate(type, user, membership, payment) {
 <tr><td style="padding:32px"><h1 style="margin:0 0 14px;font-size:30px;line-height:1.15">${template.title}</h1>
 <p>Hello ${escape(user.name)},</p><p style="color:#496357;line-height:1.65">${template.description}</p>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0">${rows}</table>
-<a href="${escape(appUrl + template.path)}" style="display:inline-block;padding:13px 20px;background:#187749;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">${template.button}</a></td></tr>
+<a href="${escape(appUrl + (actionPath || template.path))}" style="display:inline-block;padding:13px 20px;background:#187749;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">${template.button}</a></td></tr>
 </table></td></tr></table></body></html>`;
 }
 
@@ -40,7 +50,7 @@ function configured() {
   return Boolean(process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL);
 }
 
-async function notify(type, user, membership, payment) {
+async function notify(type, user, membership, payment, actionPath) {
   if (!configured()) return false;
   try {
     if (!client) {
@@ -51,7 +61,7 @@ async function notify(type, user, membership, payment) {
       sender: { name: process.env.BREVO_SENDER_NAME || "GymPulse", email: process.env.BREVO_SENDER_EMAIL },
       to: [{ name: user.name, email: user.email }],
       subject: templates[type].title,
-      htmlContent: emailTemplate(type, user, membership, payment),
+      htmlContent: emailTemplate(type, user, membership, payment, actionPath),
     }, { timeoutInSeconds: 4, maxRetries: 0 });
     return true;
   } catch (error) {
