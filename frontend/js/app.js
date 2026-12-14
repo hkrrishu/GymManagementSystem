@@ -97,7 +97,7 @@
     ["support", "Member support", "circle-help"], ["tours", "Gym tours", "calendar"],
   ];
   const memberSections = [
-    ["/dashboard.html", "Overview", "layout-dashboard"], ["/membership.html", "Memberships", "ticket"],
+    ["/dashboard.html", "Dashboard", "layout-dashboard"], ["/membership.html", "Memberships", "ticket"],
     ["/trainers.html", "Trainers", "dumbbell"], ["/attendance.html", "Check in", "scan-line"], ["/profile.html", "Profile", "user-round"],
     ["/support.html", "Support", "circle-help"],
   ];

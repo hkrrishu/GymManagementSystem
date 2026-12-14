@@ -95,11 +95,10 @@ Gym.pages.admin = async function ownerSection(context) {
   }
 
   function rowsFor(data) {
-    if (view === "members") return table(["Member", "Email", "Account", "Membership", "Actions"], data.items.map((row) => [
-      "<strong>" + esc(row.name) + "</strong>", esc(row.email), status(row.active ? "active" : "inactive"),
-      (row.membership ? esc(row.membership.planName) + " " : "") + status(row.membershipStatus),
-      '<div class="table-actions">' + action("member", "View", row._id) + action("membership-history", "Membership history", row._id) + action("edit", "Edit", row._id) +
-      (row.active ? action("deactivate", "Deactivate", row._id) : action("reactivate", "Reactivate", row._id)) + "</div>",
+    if (view === "members") return table(["Member", "Email", "Plan", "Membership status", "Actions"], data.items.map((row) => [
+      "<strong>" + esc(row.name) + "</strong>", esc(row.email), esc(row.membership?.planName || "—"),
+      status(row.membershipStatus),
+      '<div class="table-actions">' + action("member", "View", row._id) + action("edit", "Edit", row._id) + "</div>",
     ]), "No members match these filters");
     if (view === "plans") return table(["Plan", "Price", "Duration", "Status", "Actions"], data.items.map((row) => [
       "<strong>" + esc(row.name) + "</strong>", money(row.pricePaise), row.durationDays + " days", status(row.active ? "active" : "inactive"),
@@ -252,60 +251,83 @@ Gym.pages.admin = async function ownerSection(context) {
     });
   }
 
-  function membershipHistory(row) {
-    const modal = dialog("Membership history · " + row.name, '<div data-history><div class="skeleton"></div></div>', "wide");
-    const host = $("[data-history]", modal);
-    let busy = false;
-    async function load(page) {
-      if (busy) return;
-      busy = true;
-      try {
-        const data = await api(base + "members/" + row._id + "/memberships?page=" + page);
-        host.innerHTML = Gym.membershipTable(data.items, timezone) + pagination(data, "membership-page");
-      } catch (error) {
-        host.innerHTML = empty("Unable to load membership history", error.message) + action("membership-page", "Retry", page);
-      } finally { busy = false; }
-    }
-    modal.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-action=membership-page]");
-      if (button) load(Number(button.dataset.number || button.dataset.id));
-    });
-    load(1);
-  }
-
   function memberDetail(row) {
-    const modal = dialog(row.name, '<div class="skeleton"></div>', "drawer");
+    const modal = dialog(row.name, `<div class="stack">
+      <div class="stack" data-member-summary><div class="skeleton"></div></div>
+      <details class="panel"><summary>Membership history</summary><div data-membership-history class="mt-3"></div></details>
+      <div class="stack" data-member-activity></div>
+      </div>`, "drawer");
+    const summary = $("[data-member-summary]", modal);
+    const history = $("[data-membership-history]", modal);
+    const activity = $("[data-member-activity]", modal);
+    const endpoint = base + "members/" + row._id;
     const pages = { attendancePage: 1, paymentPage: 1, trainingPage: 1 };
-    async function load() {
-      let host = $("[data-member-detail]", modal);
-      if (!host) {
-        $(".skeleton", modal).outerHTML = '<div class="stack" data-member-detail><div class="skeleton"></div></div>';
-        host = $("[data-member-detail]", modal);
-      }
-      host.setAttribute("aria-busy", "true");
+    let member;
+    let loadingHistory = false;
+
+    async function loadHistory(page = 1) {
+      if (loadingHistory) return;
+      loadingHistory = true;
+      history.setAttribute("aria-busy", "true");
       try {
-        const data = await api(base + "members/" + row._id + "?" + new URLSearchParams(pages));
+        const data = await api(endpoint + "/memberships?page=" + page);
+        history.innerHTML = Gym.membershipTable(data.items, timezone) + pagination(data, "membership-page");
+      } catch (error) {
+        history.innerHTML = empty("Unable to load membership history", error.message) + action("membership-page", "Retry", page);
+      } finally {
+        loadingHistory = false;
+        history.removeAttribute("aria-busy");
+      }
+    }
+    history.parentElement.addEventListener("toggle", () => {
+      if (history.parentElement.open && !history.innerHTML) loadHistory();
+    });
+
+    async function load() {
+      summary.setAttribute("aria-busy", "true");
+      try {
+        const data = await api(endpoint + "?" + new URLSearchParams(pages));
+        member = data.user;
         const m = data.membership;
-        const account = `<dl class="detail-grid"><div><dt>Email</dt><dd>${esc(data.user.email)}</dd></div>
-          <div><dt>Phone</dt><dd>${esc(data.user.phone)}</dd></div><div><dt>Account</dt><dd>${status(data.user.active ? "active" : "inactive")}</dd></div></dl>`;
+        const account = `<dl class="detail-grid"><div><dt>Email</dt><dd>${esc(member.email)}</dd></div>
+          <div><dt>Phone</dt><dd>${esc(member.phone)}</dd></div><div><dt>Account</dt><dd>${status(member.active ? "active" : "inactive")}</dd></div></dl>`;
         const membership = m ? `<strong>${esc(m.planName)}</strong> ${status(data.membershipStatus)}
           <dl class="detail-grid"><div><dt>Starts</dt><dd>${date(m.startsAt, timezone)}</dd></div><div><dt>Expires</dt><dd>${date(m.expiresAt, timezone)}</dd></div>
           <div><dt>Amount</dt><dd>${money(m.pricePaise)}</dd></div></dl>` : empty("No membership purchased");
+        const contact = [member.emergencyName, member.emergencyRelationship, member.emergencyPhone].filter(Boolean).join(" · ");
+        const accountAction = member.active ? action("deactivate", "Deactivate account") : action("reactivate", "Reactivate account");
+        summary.innerHTML = panel("Profile", Gym.avatar(member) + account +
+          '<p class="muted">Emergency contact · ' + esc(contact || "Not provided") + '</p><div class="form-actions mt-3">' +
+          accountAction + '</div>') + panel("Membership", membership);
         const training = table(["Trainer", "Charge", "Status"], data.trainingHistory.items.map((t) => [esc(t.trainerName), money(t.pricePaise), status(t.status)]), "No personal training activity");
-        host.innerHTML = panel("Profile", Gym.avatar(data.user) + account +
-          '<p class="muted">Emergency contact · ' + esc([data.user.emergencyName, data.user.emergencyRelationship, data.user.emergencyPhone].filter(Boolean).join(" · ") || "Not provided") +
-          '</p><a class="button secondary mt-3" href="/api/user/card/' + esc(row._id) + '">Download membership card</a>') + panel("Membership", membership) +
-          panel("Attendance history", attendanceTable(data.attendance.items, timezone) + pagination(data.attendance, "attendancePage")) +
+        activity.innerHTML = panel("Attendance history", attendanceTable(data.attendance.items, timezone) + pagination(data.attendance, "attendancePage")) +
           panel("Payment history", paymentTable(data.paymentHistory.items, false, timezone, false) + pagination(data.paymentHistory, "paymentPage")) +
           panel("Personal training", training + pagination(data.trainingHistory, "trainingPage"));
-      } catch (error) { host.innerHTML = empty("Member details unavailable", error.message); }
-      finally { host.removeAttribute("aria-busy"); }
+      } catch (error) { summary.innerHTML = empty("Member details unavailable", error.message) + action("member-retry", "Retry"); }
+      finally { summary.removeAttribute("aria-busy"); }
     }
-    modal.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-number]");
-      if (!button || $("[data-member-detail]", modal)?.getAttribute("aria-busy") === "true") return;
-      pages[button.dataset.action] = Number(button.dataset.number);
-      load();
+
+    modal.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-action]");
+      if (!button) return;
+      const operation = button.dataset.action;
+      if (operation === "membership-page") return loadHistory(Number(button.dataset.number || button.dataset.id));
+      if (summary.getAttribute("aria-busy") === "true") return;
+      if (operation === "member-retry") return load();
+      if (Object.hasOwn(pages, operation)) {
+        pages[operation] = Number(button.dataset.number);
+        return load();
+      }
+      if (operation !== "deactivate" && operation !== "reactivate") return;
+      const deactivating = operation === "deactivate";
+      if (deactivating && !await confirm("Deactivate " + member.name + "?",
+        "The member will lose account access. Attendance and payment history will remain available.", "Deactivate")) return;
+      try {
+        await busy(button, () => deactivating ? api(endpoint, { method: "DELETE" }) :
+          api(endpoint, { method: "PUT", body: { name: member.name, email: member.email, phone: member.phone, active: true } }));
+        toast(deactivating ? "Member deactivated" : "Member reactivated");
+        await Promise.all([load(), view === "members" ? loadList(state.page, true) : loadDashboard(true)]);
+      } catch (error) { toast(error.message, "error"); }
     });
     load();
   }
@@ -372,7 +394,6 @@ Gym.pages.admin = async function ownerSection(context) {
       if (row && (operation === "approve-cash" || operation === "reject-cash")) return await reviewCash(button, row, operation === "approve-cash");
       if (operation === "add" || (operation === "edit" && row)) edit(row);
       if (operation === "member" && row) memberDetail(row);
-      if (operation === "membership-history" && row) membershipHistory(row);
       if (operation === "associated" && row) associated(row);
       if (operation === "qr") await busy(button, qrDialog);
       if (operation === "page") await loadList(Number(button.dataset.number));
@@ -382,17 +403,6 @@ Gym.pages.admin = async function ownerSection(context) {
         $("#filters [name=date]").value = "";
         await loadList(1);
       }
-      if (operation === "deactivate" && row && await confirm("Deactivate " + row.name + "?", "The member will lose account access. Attendance and payment history will remain available.", "Deactivate")) {
-        await busy(button, () => api(base + "members/" + row._id, { method: "DELETE" }));
-        toast("Member deactivated");
-        await loadList(state.page, true);
-      }
-      if (operation === "reactivate" && row) {
-        await busy(button, () => api(base + "members/" + row._id, { method: "PUT",
-          body: { name: row.name, email: row.email, phone: row.phone, active: true } }));
-        toast("Member reactivated");
-        await loadList(state.page, true);
-      }
       if (operation === "remove" && row && await confirm("Remove this check-in?", "This deletes the attendance entry for " + dateKey(row.attendanceDate) + ".", "Remove check-in")) {
         await busy(button, () => api(base + "attendance/" + row._id, { method: "DELETE" }));
         toast("Attendance removed");
@@ -401,11 +411,14 @@ Gym.pages.admin = async function ownerSection(context) {
     } catch (error) { toast(error.message, "error"); }
   }
 
-  if (view === "dashboard") {
+  async function loadDashboard(live = false) {
     const dashboard = await api(base + "dashboard");
     timezone = dashboard.timezone;
-    drawDashboard(dashboard);
-    onLive(["finance", "membership", "attendance"], async () => drawDashboard(await api(base + "dashboard"), true));
+    drawDashboard(dashboard, live);
+  }
+  if (view === "dashboard") {
+    await loadDashboard();
+    onLive(["finance", "membership", "attendance"], () => loadDashboard(true));
     return;
   }
   ({ timezone } = await api(base + "settings"));

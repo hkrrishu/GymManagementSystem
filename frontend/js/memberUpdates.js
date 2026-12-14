@@ -2,21 +2,10 @@ Gym.memberUpdates = async function ({ $, api, content, dialog, signal, toast, on
   const { esc, dateKey, icon, pagination, busy, empty } = Gym;
   const title = (value) => esc(value);
   const stamp = (value) => new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(value));
-  const portal = document.createElement("section");
-  portal.className = "panel stack mt-3";
-  portal.innerHTML = '<div class="panel-head"><h2>Gym updates</h2><button type="button" class="button secondary" id="member-notices">' +
-    icon("bell") + ' Notifications<span id="notice-count" aria-live="polite"></span></button></div><div id="gym-updates"><div class="skeleton"></div></div>';
-  content.append(portal);
-  const button = $("#member-notices", portal);
-  const count = $("#notice-count", portal);
-  const header = $(".page-head", content);
-  const checkIn = $("a", header);
-  const actions = document.createElement("div");
-  actions.className = "form-actions";
-  actions.append(button);
-  if (checkIn) actions.append(checkIn);
-  header.append(actions);
-  const info = $("#gym-updates", portal);
+  const button = $("#member-notices", content);
+  const count = $("#notice-count", content);
+  const info = $("#gym-updates", content);
+  const updates = info.parentElement;
   let current, visibleList;
   function items(records, placeholder, closure = false) {
     return records.length ? '<ul class="activity-list">' + records.map((record) => '<li><div><strong>' + title(record.title) +
@@ -26,7 +15,9 @@ Gym.memberUpdates = async function ({ $, api, content, dialog, signal, toast, on
   async function notifications(page = 1, host) {
     const data = await api("/user/notifications?page=" + page);
     current = data;
-    count.textContent = data.unread ? " · " + data.unread + " unread" : "";
+    count.textContent = data.unread;
+    count.hidden = !data.unread;
+    button.setAttribute("aria-label", data.unread ? "Notifications, " + data.unread + " unread" : "Notifications");
     if (host) host.innerHTML = (data.items.length ? '<ul class="activity-list">' + data.items.map((row) => '<li><div><span class="micro-label">' +
       esc(row.category) + '</span><br><strong>' + title(row.title) + '</strong><p class="notice-copy">' + esc(row.message) +
       '</p><small>' + stamp(row.date) + (row.readAt ? " · Read" : " · Unread") + '</small></div></li>').join("") + "</ul>" :
@@ -54,7 +45,7 @@ Gym.memberUpdates = async function ({ $, api, content, dialog, signal, toast, on
       }
     });
   });
-  const refreshGym = () => api("/user/gym").then((data) => {
+  const refreshGym = () => updates.open && api("/user/gym").then((data) => {
       info.innerHTML = '<div class="columns"><section><h3>Announcements</h3>' + items(data.announcements, "No published announcements") +
         '</section><section><h3>Upcoming holidays and closures</h3>' + items(data.closures, "No upcoming closures", true) +
         '</section></div><div class="columns mt-3"><section><h3>Gym rules</h3>' + items(data.rules, "No gym rules posted") +
@@ -63,8 +54,13 @@ Gym.memberUpdates = async function ({ $, api, content, dialog, signal, toast, on
           " " + esc(row.opens) + "–" + esc(row.closes)).join("<br>") || "Closed all week" : "Opening hours have not been configured") +
         '</p></section></div>';
     }).catch((error) => { if (!signal.aborted) info.innerHTML = empty("Unable to load gym updates", error.message); });
+  updates.addEventListener("toggle", () => {
+    if (updates.open && !info.innerHTML) info.innerHTML = '<div class="skeleton"></div>';
+    refreshGym();
+  });
   onLive(["gym"], refreshGym);
   onLive(["notifications"], () => notifications(visibleList ? current?.page || 1 : 1, visibleList));
-  await Promise.all([refreshGym(), notifications().catch((error) => { if (!signal.aborted) count.textContent = " · unavailable"; }),
-  ]);
+  await notifications().catch(() => {
+    if (!signal.aborted) button.setAttribute("aria-label", "Notifications, unread count unavailable");
+  });
 };

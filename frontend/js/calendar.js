@@ -1,4 +1,4 @@
-window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, initialToday, { api, signal: viewSignal, state, onLive }) {
+window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, initialToday, { api, state, onLive, compact = false }) {
   const { $, icon, dateKey, time, empty } = Gym;
   let month = state.month || initialToday.slice(0, 7);
   let request;
@@ -26,7 +26,8 @@ window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, in
           ? `<button type="button" class="${classes} marked" data-day="${key}" aria-pressed="false"${current} aria-label="${dateKey(key)}, attended">${day}<span class="status-dot"></span></button>`
           : `<span class="${classes}"${current} aria-label="${dateKey(key)}">${day}</span>`;
       }).join("");
-      host.innerHTML = `<div class="calendar-top"><div><h2>Attendance calendar</h2><p class="muted">${monthText.format(first)} · ${data.total} ${data.total === 1 ? "visit" : "visits"}</p></div>
+      const summary = compact ? "" : " · " + data.total + (data.total === 1 ? " visit" : " visits");
+      host.innerHTML = `<div class="calendar-top"><div><h2>Attendance calendar</h2><p class="muted">${monthText.format(first)}${summary}</p></div>
         <div><button type="button" class="icon-button" data-shift="-1" aria-label="Previous month">${icon("chevron-left")}</button>
         <button type="button" class="icon-button" data-shift="1" aria-label="Next month">${icon("chevron-right")}</button></div></div>
         <div class="calendar-grid" aria-label="${monthText.format(first)}">${headings}${'<span aria-hidden="true"></span>'.repeat(offset)}${cells}</div>

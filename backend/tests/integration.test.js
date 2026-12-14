@@ -404,7 +404,7 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.match(await csv.text(), /"'=Finance Fixture"/);
   });
 
-  await t.test("password reset, private profile, photo validation and membership card", async (sub) => {
+  await t.test("password reset, private profile and photo validation", async (sub) => {
     const { createHash } = require("node:crypto");
     const { User } = require("../models");
     const photos = require("../services/profilePhotos");
@@ -443,9 +443,6 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     const other = await post("/user/login", { identifier: secondUser.email, password: secondUser.password });
     assert.equal((await protectedGet("photo", other.cookie)).status, 404);
     assert.equal((await protectedGet("photo", owner.cookie)).headers.get("content-type"), "image/jpeg");
-    assert.equal((await protectedGet("card", other.cookie)).status, 404);
-    const card = await protectedGet("card", cookie);
-    assert.equal(Buffer.from(await card.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
     assert.equal((await remove("/user/photo", cookie)).status, 200);
     assert.equal(objects.size, 0);
   });

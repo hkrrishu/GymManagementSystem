@@ -5,7 +5,7 @@
   const sections = owner ? ownerSections : memberSections;
   const memberPages = {
     "/support.html": ["support", "Member support"],
-    "/dashboard.html": ["dashboard", "Member dashboard"],
+    "/dashboard.html": ["dashboard", "Dashboard"],
     "/profile.html": ["dashboard", "My profile"],
     "/membership.html": ["catalogue", "Memberships"],
     "/trainers.html": ["catalogue", "Trainers"],

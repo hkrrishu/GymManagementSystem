@@ -14,7 +14,6 @@ router.post("/reset-password", rate("reset-password", 10, 900), profile.reset);
 router.get("/photo/:id", auth, profile.photo);
 router.put("/photo", auth, member, rate("photo", 10, 900), express.raw({ type: () => true, limit: "2mb", inflate: false }), profile.upload);
 router.delete("/photo", auth, member, profile.remove);
-router.get("/card/:id", auth, profile.card);
 router.post("/signup", rate("signup", 10, 900), ctrl.signup);
 router.post("/login", rate("login", 20, 900), ctrl.login);
 router.get("/profile", auth, ctrl.getProfile);

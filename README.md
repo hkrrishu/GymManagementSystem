@@ -262,11 +262,11 @@ The suite creates an isolated database and removes it at teardown. It covers dir
 
 A clean `npm install` and `npm start` passed on Node.js 22.24.0. All 11 automated tests and all eight MongoDB model index checks passed on an isolated replica set. Chrome exercised both dashboards, catalogue and owner forms, the attendance QR and check-in flow, profile edits, and payment status with fixture data. Sidebar navigation issued zero document requests, and the desktop, tablet and mobile checks reported no missing assets, unexpected API errors or uncaught page errors.
 
-## Password reset, profile and membership cards
+## Password reset and profile
 
 The login page links to **Forgot password**. Reset responses are generic. GymPulse sends a 15-minute, single-use link through Brevo using `APP_URL`. The database stores only a hash of the token. A successful reset invalidates the account’s current sessions.
 
-Members can edit their emergency contact and optionally provide a date of birth. Photo upload accepts non-animated JPEG, PNG and WebP up to 2 MB and uses Sharp to decode and normalize the content to JPEG. Photos are stored privately. The API delivers them only to the member or an authorized owner, and the UI falls back to initials. Members and owners can download a membership card showing the current period, or the last applicable period if coverage has ended.
+Members can edit their emergency contact and optionally provide a date of birth. Photo upload accepts non-animated JPEG, PNG and WebP up to 2 MB and uses Sharp to decode and normalize the content to JPEG. Photos are stored privately. The API delivers them only to the member or an authorized owner, and the UI falls back to initials.
 
 For photos, configure `AWS_REGION` and `AWS_PROFILE_BUCKET` and give the application AWS credentials through the default SDK credential chain. Block public access on the bucket. Limit the app identity to `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` under the bucket’s `gympulse/profile/` prefix. [AWS SDK for JavaScript S3 guide](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_s3_code_examples.html)
 
@@ -290,7 +290,7 @@ The default monthly target is 20 visits, capped at the number of opening days fo
 
 The user model gained optional private profile fields and an expiring reset-token hash with a sparse unique index. New collections store dated gym operations, notifications, email delivery keys, and monthly attendance goals. The schedule effective date and member/month goal have unique indexes. Notification indexes cover member ordering and unread lookups. Existing records require no migration.
 
-`@aws-sdk/client-s3` handles private storage and `sharp` validates and normalizes images. The existing PDFKit dependency renders invoices and membership cards. Live S3, Brevo, and Cashfree operations require the associated external accounts.
+`@aws-sdk/client-s3` handles private storage and `sharp` validates and normalizes images. PDFKit renders payment invoices. Live S3, Brevo, and Cashfree operations require the associated external accounts.
 
 ## Owner analytics and reports
 

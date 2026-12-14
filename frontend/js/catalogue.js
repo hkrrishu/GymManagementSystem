@@ -16,9 +16,11 @@
 
   Gym.pages.catalogue = async function catalogueSection(context) {
     const { $, api, content: main, route, user, state, signal: viewSignal, toast, dialog, errorPanel, animate, onLive } = context;
-    const { icon, esc, loginUrl, pageHead, empty, planCard, trainerCard, pagination, busy, feedback } = Gym;
+    const { icon, esc, date, status, loginUrl, pageHead, empty, planCard, trainerCard, pagination, busy, feedback } = Gym;
     const path = route.selected;
     const trainers = path === "/trainers.html";
+    const myMemberships = !trainers && user?.role === "user";
+    let overview;
     let membership;
     let pendingCash;
     let paymentTerms;
@@ -31,7 +33,7 @@
       if (user.role !== "user") return "";
       if (trainers && requested.has(item._id)) return '<span class="status requested">' + icon("check") + " Interest recorded</span>";
       if (!trainers && pendingCash) return '<a class="button secondary" href="#pending-cash">View cash request</a>';
-      if (!trainers && membership && !membership.allowed) return '<a class="button secondary" href="/dashboard.html">View my membership ' + icon("arrow-right") + "</a>";
+      if (!trainers && membership && !membership.allowed) return '<a class="button secondary" href="#my-plan">View my membership ' + icon("arrow-right") + "</a>";
       return '<button type="button" class="button primary" data-item="' + item._id + '">' + label + " " + icon("arrow-right") + "</button>";
     }
 
@@ -58,7 +60,7 @@
     }
 
     if (user?.role === "user") {
-      const overview = await api("/user/dashboard");
+      overview = await api("/user/dashboard");
       membership = overview.renewal;
       pendingCash = overview.pendingCash;
       paymentTerms = overview.paymentTerms;
@@ -67,8 +69,43 @@
     const title = trainers ? "Find your trainer" : "Find your membership";
     const description = trainers ? "Explore coaches by specialization and tell the gym who you’d like to train with." :
       "Browse active plans and see what each membership includes.";
-    main.innerHTML = pageHead(title, description) +
-      '<div id="pending-cash" aria-live="polite"></div><div id="catalogue" class="catalog-grid" aria-live="polite"></div><div id="catalogue-paging"></div>';
+    main.innerHTML = pageHead(title, description) + (myMemberships ? '<div class="stack mb-4" id="my-memberships">' +
+      '<section class="panel" id="my-plan"></section><details class="panel" id="membership-history"><summary>Membership history</summary>' +
+      '<div data-membership-history class="mt-3" aria-live="polite"></div></details></div>' : "") +
+      '<div id="pending-cash" aria-live="polite" hidden></div><div id="catalogue" class="catalog-grid" aria-live="polite"></div><div id="catalogue-paging"></div>';
+
+    function drawMyPlan() {
+      const { membership: plan, upcoming, timezone, renewal, membershipStatus } = overview;
+      const dateTime = (value) => date(value, timezone) + " · " + Gym.time(value, timezone);
+      const periodDetails = (period) => `<dl class="detail-grid"><div><dt>Starts</dt><dd>${dateTime(period.startsAt)}</dd></div>
+        <div><dt>Expires</dt><dd>${dateTime(period.expiresAt)}</dd></div></dl>${Gym.benefitsList(period.benefits)}`;
+      let renewalMessage = "";
+      if (renewal.reason === "renewal" && renewal.allowed) renewalMessage = "You can renew now. The next period starts when your current plan ends.";
+      else if (renewal.opensAt) renewalMessage = (upcoming ? "Next renewal opens " : "Renewal opens ") + dateTime(renewal.opensAt) + ".";
+      $("#my-plan").innerHTML = `<div class="panel-head"><h2>My plan</h2>${status(membershipStatus)}</div>
+        ${plan ? `<h3>${esc(plan.planName)}</h3>${periodDetails(plan)}` : '<p class="muted">Choose a membership from the plans below.</p>'}
+        ${upcoming ? `<div class="notice info mt-3"><strong>${esc(upcoming.planName)}</strong> ${status("upcoming")}${periodDetails(upcoming)}</div>` : ""}
+        ${renewalMessage ? '<p class="muted mt-3">' + esc(renewalMessage) + '</p>' : ""}`;
+    }
+
+    let historyRequest;
+    async function loadHistory(page = state.historyPage || 1) {
+      historyRequest?.abort();
+      const controller = new AbortController();
+      historyRequest = controller;
+      const signal = AbortSignal.any([viewSignal, controller.signal]);
+      const host = $("[data-membership-history]");
+      state.historyPage = page;
+      host.setAttribute("aria-busy", "true");
+      try {
+        const data = await api("/user/memberships?page=" + page, { signal });
+        if (!signal.aborted) host.innerHTML = Gym.membershipTable(data.items, overview.timezone) + pagination(data, "membership-page");
+      } catch (error) {
+        if (!signal.aborted) errorPanel(host, error, () => loadHistory(page));
+      } finally {
+        if (historyRequest === controller) host.removeAttribute("aria-busy");
+      }
+    }
     function drawPending() {
       Gym.pendingCashPanel($("#pending-cash"), pendingCash, context, async () => {
         pendingCash = null;
@@ -76,13 +113,22 @@
         await load(state.page || 1);
       });
     }
-    if (!trainers && user?.role === "user") {
+    if (myMemberships) {
+      const history = $("#membership-history");
+      history.addEventListener("toggle", () => { if (history.open) loadHistory(); });
+      history.addEventListener("click", (event) => {
+        const control = event.target.closest("[data-action=membership-page]");
+        if (control) loadHistory(Number(control.dataset.number));
+      });
+      drawMyPlan();
       drawPending();
       onLive(["finance", "membership"], async () => {
-        const overview = await api("/user/dashboard");
-        const changed = pendingCash?._id !== overview.pendingCash?._id || membership.allowed !== overview.renewal.allowed;
+        overview = await api("/user/dashboard");
+        const changed = pendingCash?._id !== overview.pendingCash?._id || membership.allowed !== overview.renewal.allowed || membership.reason !== overview.renewal.reason;
         pendingCash = overview.pendingCash;
         membership = overview.renewal;
+        drawMyPlan();
+        if (history.open) loadHistory();
         if (changed) {
           drawPending();
           await load(state.page || 1);

@@ -22,7 +22,7 @@ for (const [source, target] of [...packages, ...notices]) {
   fs.copyFileSync(path.join(modules, source), path.join(vendors, target));
 }
 
-const icons = "activity arrow-down arrow-left arrow-right arrow-up-right badge-check bell calendar calendar-check calendar-days chart-no-axes-combined check check-circle chevron-left chevron-right circle-help clock credit-card download dumbbell eye eye-off layout-dashboard log-out mail menu panel-left plus qr-code scan-line search settings ticket user user-round users wallet x".split(" ");
+const icons = "activity arrow-down arrow-left arrow-right arrow-up-right badge-check bell calendar calendar-check calendar-days chart-no-axes-combined check check-circle chevron-left chevron-right circle-help clock credit-card download dumbbell eye eye-off flame layout-dashboard log-out mail menu panel-left plus qr-code scan-line search settings ticket trophy user user-round users wallet x".split(" ");
 const sprite = icons.map((name) => {
   const icon = fs.readFileSync(path.join(modules, "lucide-static/icons", name + ".svg"), "utf8");
   const art = icon.slice(icon.indexOf("<svg")).replace(/<svg[\s\S]*?>/, "").replace("</svg>", "");

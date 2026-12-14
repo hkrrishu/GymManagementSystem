@@ -78,7 +78,7 @@
             element.textContent = element.dataset.money ? Gym.money(value) : value.toLocaleString("en-IN");
           } });
         }
-        const bar = $(".membership-hero .progress>span", root);
+        const bar = $(".member-membership .progress>span", root);
         if (bar) gsap.from(bar, { scaleX: 0, duration: .7, ease: "power2.out", clearProps: "transform" });
       }, root);
       return () => context.revert();

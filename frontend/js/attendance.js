@@ -3,7 +3,7 @@ Gym.pages.attendance = async function attendanceSection({ $, api, content: main,
 
   function render(data, record, alreadyMarked = true) {
     const heading = record ? (alreadyMarked ? "Already checked in" : "Check-in recorded") : "Mark attendance";
-    const action = record ? '<a class="button primary" href="/dashboard.html">' + icon("calendar-days") + " View attendance calendar</a>" :
+    const action = record ? '<a class="button primary" href="/dashboard.html#member-calendar">' + icon("calendar-days") + " View attendance calendar</a>" :
       data.eligible ? '<button class="button primary" type="button" data-check-in>' + icon("scan-line") + " Mark Attendance</button>" :
         '<a class="button primary" href="/membership.html">Browse memberships ' + icon("arrow-right") + "</a>";
     main.innerHTML = `<section class="panel checkin-wrap">
