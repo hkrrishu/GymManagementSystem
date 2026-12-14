@@ -68,7 +68,8 @@
     const path = url.pathname.endsWith(".html") ? url.pathname : url.pathname + ".html";
     if (owner) {
       if (path !== "/admin.html") return null;
-      const selected = sections.find(([key]) => key === url.searchParams.get("view")) || sections[0];
+      const view = url.searchParams.get("view");
+      const selected = sections.find(([key]) => key === (view === "overview" ? "dashboard" : view)) || sections[0];
       return { url, key: selected[0], selected: selected[0], title: selected[1], page: "admin" };
     }
     const match = memberPages[path];

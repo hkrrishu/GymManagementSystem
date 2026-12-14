@@ -180,9 +180,6 @@ exports.cancelCash = async (req, res) => {
   res.json({ status: "cancelled" });
 };
 
-exports.pendingCash = async (req, res) => res.json(await validate.paginated(Payment, pendingCash, req.query,
-  { createdAt: 1, _id: 1 }, { path: "userId", select: "name active" }));
-
 async function reviewCash(req, res, approve) {
   if (approve && req.body?.receivedInFull !== true) validate.fail(400, "Confirm you received the full cash payment");
   const filter = { ...pendingCash, _id: validate.id(req.params.id) };

@@ -17,7 +17,7 @@ router.get("/dashboard", ctrl.dashboard);
 router.get("/settings", (req, res) => res.json({ timezone: require("../utils/config").timezone }));
 router.get("/members", ctrl.members);
 router.post("/members", ctrl.addMember);
-router.get("/members/cash-requests", payment.pendingCash);
+router.get("/members/cash-requests", ctrl.cashRequests);
 router.post("/members/cash-requests/:id/approve", payment.approveCash);
 router.post("/members/cash-requests/:id/reject", payment.rejectCash);
 router.get("/members/:id/memberships", ctrl.membershipHistory);

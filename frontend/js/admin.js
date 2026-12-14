@@ -1,7 +1,7 @@
 Gym.pages.admin = async function ownerSection(context) {
   const {
-  $, api, content: main, route, state, signal: viewSignal, dialog, confirm, toast, animate, onLive,
-} = context;
+    $, api, content: main, route, state, signal: viewSignal, dialog, confirm, toast, animate, onLive,
+  } = context;
   const { esc, icon, date, dateKey, time, money, status, table, pagination, empty, pageHead,
     field, feedback, busy, paymentTable, attendanceTable } = Gym;
   const view = route.selected;
@@ -11,11 +11,20 @@ Gym.pages.admin = async function ownerSection(context) {
   if (view === "payments") return Gym.financeSection(context);
   const base = "/admin/";
   state.page ??= 1;
+  const memberTabs = [["all", "All members"], ["active", "Active"], ["expired", "Expired"], ["pending-cash", "Pending cash"]];
+  const requestedTab = route.url.searchParams.get("tab");
+  if (view === "members" && memberTabs.some(([key]) => key === requestedTab)) {
+    state.memberTab = requestedTab;
+    state.page = 1;
+    state.q = "";
+  }
+  state.memberTab ??= "all";
+  const cashEndpoint = base + "members/cash-requests";
   let timezone = "Asia/Kolkata";
   let listRequest;
   let items = [];
   const views = {
-    members: { title: "Members", copy: "Find members and manage their accounts.", action: "Add member", filter: ["active", "inactive"] },
+    members: { title: "Members", action: "Add member" },
     plans: { title: "Membership plans", copy: "Manage the plans members can purchase.", action: "Create plan" },
     trainers: { title: "Trainers", copy: "Manage trainer profiles and review coaching interest.", action: "Add trainer" },
     attendance: { title: "Attendance", copy: "Review check-ins and manage the gym’s permanent QR code.", action: "Mark attendance" },
@@ -30,95 +39,59 @@ Gym.pages.admin = async function ownerSection(context) {
   function panel(title, content, extra = "") {
     return `<section class="panel"><div class="panel-head"><h2>${esc(title)}</h2>${extra}</div>${content}</section>`;
   }
-  const overviewCharts = [];
-  function clearCharts() { overviewCharts.splice(0).forEach((chart) => chart.destroy()); }
-  viewSignal.addEventListener("abort", clearCharts, { once: true });
   function drawDashboard(data, live = false) {
-    clearCharts();
+    const memberLink = "/admin.html?view=members";
     const metrics = [
-      ["Registered members", data.totalMembers, "users"], ["Active members", data.activeMembers, "badge-check"],
-      ["Expired memberships", data.expiredMembers, "clock"], ["Today’s check-ins", data.attendanceToday, "scan-line"],
-      ["Successful revenue", data.revenuePaise, "wallet", true],
+      ["Registered members", data.totalMembers, "users", memberLink + "&tab=all"],
+      ["Active memberships", data.activeMembers, "badge-check", memberLink + "&tab=active"],
+      ["Expired memberships", data.expiredMembers, "clock", memberLink + "&tab=expired"],
+      ["Today’s check-ins", data.attendanceToday, "scan-line", "/admin.html?view=attendance"],
+      ["Today’s revenue", data.todayRevenuePaise, "wallet", "/admin.html?view=payments", true],
     ];
-    const cards = metrics.map(([label, n, symbol, currency]) => `<article class="panel metric">${icon(symbol)}<span>${label}</span>
-      <strong data-count="${n}" ${currency ? 'data-money="true"' : ""}>${currency ? money(n) : n.toLocaleString("en-IN")}</strong></article>`).join("");
-    const chartRows = [
-      { title: "Revenue trend", id: "revenue", items: data.revenueTrend, labels: data.revenueTrend.map((row) => new Intl.DateTimeFormat("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" }).format(new Date(row.label + "-01T00:00:00Z"))), asValue: (value) => money(value), type: "line" },
-      { title: "Attendance trend", id: "trend", items: data.attendanceTrend, labels: data.attendanceTrend.map((row) => dateKey(row.label).split(" ").slice(0, 2).join(" ")), asValue: (value) => value, type: "bar" },
-      { title: "Membership distribution", id: "distribution", items: data.distribution.map((row) => ({ value: row.count })), labels: data.distribution.map((row) => row.label), asValue: (value) => value, type: "doughnut" },
-    ];
-
-    function chartPanel(chart) {
-      if (!chart.items.some((item) => item.value)) return panel(chart.title, empty("No activity yet", "This chart will show data as it is recorded."));
-      return panel(chart.title, `<div class="chart-wrap"><canvas id="chart-${chart.id}" role="img" aria-label="${chart.title}"></canvas></div>
-        <details class="mt-3 muted"><summary>View chart data</summary>
-        ${table(["Period or plan", "Total"], chart.items.map((item, index) => [esc(chart.labels[index]), esc(chart.asValue(item.value))]))}</details>`);
-    }
-    const memberList = activity(data.recentMembers, (row) => `<li><span class="avatar">${icon("user-round")}</span>
-      <div><strong>${esc(row.name)}</strong><small>${esc(row.email)}</small></div><time>${date(row.createdAt, timezone)}</time></li>`, "No registrations yet");
-    const checkIns = activity(data.recentCheckIns, (row) => `<li><span class="avatar">${icon("scan-line")}</span>
-      <div><strong>${esc(row.userId?.name || "Member")}</strong><small>${dateKey(row.attendanceDate)}</small></div><time>${time(row.checkedInAt, timezone)}</time></li>`, "No check-ins yet");
-    main.innerHTML = pageHead("Gym overview", dateKey(data.today) + " · " + timezone) + `<div class="stack"><div class="metrics">${cards}</div>
-      <div class="columns">${chartPanel(chartRows[0])}${chartPanel(chartRows[1])}</div>
-      <div class="columns">${chartPanel(chartRows[2])}${panel("Recent registrations", memberList)}</div>
-      ${panel("Recent check-ins", checkIns)}${panel("Recent payments", paymentTable(data.recentPayments, true, timezone))}</div>`;
-    function paintCharts() {
-      if (!window.Chart) return;
-      const styles = getComputedStyle(document.documentElement);
-      const accent = styles.getPropertyValue("--accent").trim();
-      const green = styles.getPropertyValue("--accent-bg").trim();
-      const grid = styles.getPropertyValue("--line").trim();
-      const muted = styles.getPropertyValue("--muted").trim();
-      const surface = styles.getPropertyValue("--surface").trim();
-      const ink = styles.getPropertyValue("--text").trim();
-      const colors = [accent, "#ffa028", "#8a8a8a", "#ff5050", "#0fa858", "#a9aca9"];
-      const fillRevenue = ({ chart }) => {
-        if (!chart.chartArea) return green;
-        const { top, bottom } = chart.chartArea;
-        const gradient = chart.ctx.createLinearGradient(0, top, 0, bottom);
-        gradient.addColorStop(0, "rgba(31,206,126,.26)");
-        gradient.addColorStop(1, "rgba(31,206,126,0)");
-        return gradient;
-      };
-      for (const chart of chartRows) {
-        const canvas = $("#chart-" + chart.id);
-        if (!canvas) continue;
-        const ring = chart.type === "doughnut";
-        const revenue = chart.id === "revenue";
-        const instance = new Chart(canvas, {
-          type: chart.type,
-          data: { labels: chart.labels, datasets: [{
-            data: chart.items.map((row) => revenue ? row.value / 100 : row.value), borderColor: ring ? surface : accent,
-            backgroundColor: ring ? chart.items.map((_, index) => colors[index % colors.length]) : chart.type === "line" ? fillRevenue : accent,
-            borderWidth: ring ? 2 : 1.5, borderRadius: 5, tension: .32, fill: chart.type === "line", pointRadius: 2,
-          }] },
-          options: {
-            responsive: true, maintainAspectRatio: false,
-            animation: live || Gym.reduced.matches ? false : { duration: 600 },
-            scales: ring ? {} : { x: { ticks: { color: muted }, grid: { display: false } },
-              y: { beginAtZero: true, ticks: { color: muted, precision: 0 }, grid: { color: grid } } },
-            plugins: {
-              legend: { display: ring, position: "bottom", labels: { color: muted, boxWidth: 11 } },
-              tooltip: { backgroundColor: surface, titleColor: ink, bodyColor: ink, borderColor: grid, borderWidth: 1, padding: 11, callbacks: { label: (point) => revenue ? money(point.raw * 100) : String(point.raw) } },
-            },
-          },
-        });
-        overviewCharts.push(instance);
-      }
-    }
-    paintCharts();
+    const cards = metrics.map(([label, value, symbol, href, currency]) => `<a class="panel metric dashboard-metric" href="${href}">
+      ${icon(symbol)}<span>${label}</span><strong data-count="${value}" ${currency ? 'data-money="true"' : ""}>${esc(currency ? money(value) : value.toLocaleString("en-IN"))}</strong></a>`).join("");
+    const pending = `<section class="panel dashboard-pending"><div>${icon("credit-card")}<h2>Pending cash approvals</h2>
+      <span class="status pending">${data.pendingCashCount} pending</span></div>
+      <a class="button ${data.pendingCashCount ? "primary" : "secondary"}" href="${memberLink}&tab=pending-cash">Review requests ${icon("arrow-right")}</a></section>`;
+    const upcoming = activity(data.upcomingExpirations, (row) => `<li><span class="avatar">${icon("calendar-days")}</span>
+      <div><strong>${esc(row.name)}</strong><small>${esc(row.planName)} · ${date(row.expiresAt, timezone)}</small></div>
+      ${action("view-expiring", "View", row._id)}</li>`, "No memberships expiring in the next 7 days");
+    const events = [
+      ...data.recentMembers.map((row) => ({ name: row.name, detail: "Registered", at: row.createdAt, icon: "user-round" })),
+      ...data.recentCheckIns.map((row) => ({ name: row.userId?.name || "Member", detail: "Checked in", at: row.checkedInAt, icon: "scan-line" })),
+      ...data.recentPayments.map((row) => ({ name: row.memberName || "Member", detail: "Paid " + money(row.amountPaise) + " · " + row.planName, at: row.paidAt || row.createdAt, icon: "wallet" })),
+    ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
+    const recent = activity(events, (row) => `<li><span class="avatar">${icon(row.icon)}</span>
+      <div><strong>${esc(row.name)}</strong><small>${esc(row.detail)}</small></div><time datetime="${esc(row.at)}">${date(row.at, timezone)} · ${time(row.at, timezone)}</time></li>`, "No recent activity");
+    main.innerHTML = pageHead("Dashboard", dateKey(data.today)) + `<div class="stack"><div class="metrics dashboard-metrics">${cards}</div>
+      ${pending}<div class="columns dashboard-columns">${panel("Upcoming membership expirations", upcoming, '<span class="muted">Next 7 days</span>')}
+      ${panel("Recent activity", recent)}</div></div>`;
+    for (const row of data.upcomingExpirations) $("[data-id='" + row._id + "']").addEventListener("click", () => memberDetail(row));
     if (!live) animate();
   }
 
   function filters() {
-    const config = views[view];
-    const search = ["members", "attendance"].includes(view)
-      ? `<label>${icon("search")}<input aria-label="Search ${config.title.toLowerCase()}" name="q" type="search" placeholder="Search name or email" maxlength="80"></label>` : "";
-    const statusFilter = config.filter ? '<label><span class="sr-only">Filter by status</span><select name="status"><option value="">All statuses</option>' +
-      config.filter.map((value) => '<option value="' + value + '">' + ({ active: "Active accounts", inactive: "Deactivated accounts" })[value] + "</option>").join("") + "</select></label>" : "";
-    const dateFilter = view === "attendance" ? '<label><span class="sr-only">Filter by date</span><input type="date" name="date"></label><button type="button" class="button secondary" data-action="today">Today</button><button type="button" class="button secondary" data-action="all-dates">All dates</button>' : "";
-    if (!search && !statusFilter && !dateFilter) return "";
-    return '<form class="toolbar" id="filters">' + search + statusFilter + dateFilter + '<button type="submit" class="button secondary">Apply filters</button></form>';
+    if (view === "members") return `<form id="filters" class="member-search"><label>${icon("search")}
+      <input aria-label="Search members by name or email" name="q" type="search" placeholder="Search name or email" maxlength="80"></label></form>
+      <div class="member-tabs" role="group" aria-label="Filter members">${memberTabs.map(([key, title]) =>
+        `<button type="button" class="member-tab" data-action="member-tab" data-tab="${key}" aria-pressed="${state.memberTab === key}">${title}${key === "pending-cash" ? ' <span id="cash-count" aria-live="polite"></span>' : ""}</button>`).join("")}</div>`;
+    if (view !== "attendance") return "";
+    return `<form class="toolbar" id="filters"><label>${icon("search")}<input aria-label="Search attendance" name="q" type="search" placeholder="Search name or email" maxlength="80"></label>
+      <label><span class="sr-only">Filter by date</span><input type="date" name="date"></label><button type="button" class="button secondary" data-action="today">Today</button>
+      <button type="button" class="button secondary" data-action="all-dates">All dates</button><button type="submit" class="button secondary">Apply filters</button></form>`;
+  }
+
+  function cashCards(data) {
+    if (!data.items.length) return '<p class="member-tab-empty">' + (state.q ? "No matching cash requests." : "No pending cash requests.") + '</p>';
+    return '<div class="cash-request-list">' + data.items.map((row) => {
+      const member = row.userId || { name: row.memberName || "Member" };
+      const requested = date(row.createdAt, timezone);
+      return `<article class="cash-request" aria-label="${esc(member.name)}"><div class="cash-request-head">
+        ${Gym.avatar(member)}<div><strong>${esc(member.name)}</strong><p>${esc(row.planName)} · ${money(row.amountPaise)}</p>
+        <p><time datetime="${esc(row.createdAt)}">Requested ${requested === dateKey(data.today) ? "today" : requested}</time></p></div>
+        <span class="cash-request-status">Pending</span></div><div class="cash-request-actions">
+        ${action("reject-cash", "Reject", row._id)}${action("approve-cash", "Approve payment", row._id, true)}</div></article>`;
+    }).join("") + "</div>" + pagination(data, "page");
   }
 
   function rowsFor(data) {
@@ -149,9 +122,10 @@ Gym.pages.admin = async function ownerSection(context) {
     state.page = page;
     const query = new URLSearchParams({ page });
     if (state.q) query.set("q", state.q);
-    if (state.status) query.set("status", state.status);
+    const cash = view === "members" && state.memberTab === "pending-cash";
+    if (view === "members" && ["active", "expired"].includes(state.memberTab)) query.set("membership", state.memberTab);
     if (state.date) query.set("date", state.date);
-    const key = String(query);
+    const key = (cash ? cashEndpoint : base + view) + "?" + query;
     if (!refresh && listRequest?.key === key) return;
     listRequest?.controller.abort();
     const controller = new AbortController();
@@ -159,17 +133,18 @@ Gym.pages.admin = async function ownerSection(context) {
     const signal = AbortSignal.any([viewSignal, controller.signal]);
     host.setAttribute("aria-busy", "true");
     try {
-      const data = await api(base + view + "?" + query, { signal });
+      const data = await api(key, { signal });
       if (signal.aborted) return;
       if (data.page > 1 && data.items.length === 0) return loadList(data.page - 1);
       items = data.items;
       if (data.timezone) timezone = data.timezone;
-      if (data.today && !state.date) {
+      if (view === "attendance" && data.today && !state.date) {
         state.date = data.today;
         $("#filters [name=date]").value = data.today;
       }
-      if (data.today) $("#attendance-filter").textContent = (state.date === "all" ? "All dates" : dateKey(state.date)) + " · " + timezone;
-      host.innerHTML = rowsFor(data) + pagination(data, "page");
+      if (view === "attendance" && data.today) $("#attendance-filter").textContent = (state.date === "all" ? "All dates" : dateKey(state.date)) + " · " + timezone;
+      if (view === "members") $("#cash-count").textContent = "(" + data.pendingCashCount + ")";
+      host.innerHTML = cash ? cashCards(data) : rowsFor(data) + pagination(data, "page");
     } catch (error) {
       if (!signal.aborted) host.innerHTML = empty("Unable to load records", error.message) + action("retry", "Retry");
     } finally {
@@ -366,54 +341,19 @@ Gym.pages.admin = async function ownerSection(context) {
     $("[data-print]", modal).addEventListener("click", () => window.print());
   }
 
-  async function cashRequests() {
-    const host = $("#cash-requests");
-    const endpoint = base + "members/cash-requests";
-    let rows = [];
-    let page = 1;
-    let request;
-    async function load(next = page) {
-      request?.abort();
-      request = new AbortController();
-      const signal = AbortSignal.any([viewSignal, request.signal]);
-      try {
-        const data = await api(endpoint + "?page=" + next, { signal });
-        if (next > 1 && !data.items.length) return load(next - 1);
-        page = next;
-        rows = data.items;
-        $("#cash-count").textContent = data.total + " pending";
-        host.innerHTML = table(["Member", "Plan", "Amount", "Requested", "Actions"], rows.map((row) => [
-          esc(row.userId?.name || row.memberName), esc(row.planName), money(row.amountPaise),
-          date(row.createdAt, timezone) + " · " + time(row.createdAt, timezone),
-          '<div class="table-actions">' + action("approve-cash", "Approve", row._id, true) + action("reject-cash", "Reject", row._id) + '</div>',
-        ]), "No cash payments awaiting approval") + pagination(data, "cash-page");
-      } catch (error) {
-        if (!signal.aborted) host.innerHTML = empty("Unable to load cash requests", error.message) + action("cash-retry", "Retry");
-      }
+  async function reviewCash(button, row, approve) {
+    const accepted = approve
+      ? await confirm("Approve cash payment?", "Confirm that you received the full " + money(row.amountPaise) + " in cash for " + row.planName + ".", "Confirm full payment received")
+      : await confirm("Reject cash request?", "The member will be notified of your decision.", "Reject request");
+    if (!accepted) return;
+    try {
+      await busy(button, () => api(cashEndpoint + "/" + row._id + "/" + (approve ? "approve" : "reject"), {
+        method: "POST", body: approve ? { receivedInFull: true } : {},
+      }));
+      toast(approve ? "Cash payment confirmed" : "Cash request rejected");
+    } finally {
+      await loadList(state.page, true);
     }
-    host.addEventListener("click", async (event) => {
-      const button = event.target.closest("[data-action]");
-      if (!button) return;
-      if (button.dataset.action === "cash-page") return load(Number(button.dataset.number));
-      if (button.dataset.action === "cash-retry") return load();
-      const row = rows.find((item) => item._id === button.dataset.id);
-      if (!row) return;
-      const approve = button.dataset.action === "approve-cash";
-      const accepted = approve
-        ? await confirm("Approve cash payment?", "Confirm that you received the full " + money(row.amountPaise) + " in cash for " + row.planName + ".", "Confirm full payment received")
-        : await confirm("Reject cash request?", "The member will be notified of your decision.", "Reject request");
-      if (!accepted) return;
-      try {
-        await busy(button, () => api(endpoint + "/" + row._id + "/" + (approve ? "approve" : "reject"), {
-          method: "POST", body: approve ? { receivedInFull: true } : {},
-        }));
-        toast(approve ? "Cash payment confirmed" : "Cash request rejected");
-        if (approve) await loadList(state.page, true);
-      } catch (error) { toast(error.message, "error"); }
-      await load();
-    });
-    onLive(["finance"], () => load());
-    await load();
   }
 
   async function listAction(event) {
@@ -422,6 +362,14 @@ Gym.pages.admin = async function ownerSection(context) {
     const operation = button.dataset.action;
     const row = items.find((item) => item._id === button.dataset.id);
     try {
+      if (operation === "member-tab" && state.memberTab !== button.dataset.tab) {
+        state.memberTab = button.dataset.tab;
+        items = [];
+        for (const tab of Gym.all("[data-tab]", main)) tab.setAttribute("aria-pressed", String(tab === button));
+        $("#admin-list").innerHTML = '<div class="skeleton"></div>';
+        return await loadList(1);
+      }
+      if (row && (operation === "approve-cash" || operation === "reject-cash")) return await reviewCash(button, row, operation === "approve-cash");
       if (operation === "add" || (operation === "edit" && row)) edit(row);
       if (operation === "member" && row) memberDetail(row);
       if (operation === "membership-history" && row) membershipHistory(row);
@@ -453,7 +401,7 @@ Gym.pages.admin = async function ownerSection(context) {
     } catch (error) { toast(error.message, "error"); }
   }
 
-  if (view === "overview") {
+  if (view === "dashboard") {
     const dashboard = await api(base + "dashboard");
     timezone = dashboard.timezone;
     drawDashboard(dashboard);
@@ -464,23 +412,35 @@ Gym.pages.admin = async function ownerSection(context) {
   const config = views[view];
   const actions = (config.action ? action("add", config.action, "", true, "plus") : "") +
     (view === "attendance" ? action("qr", "Attendance QR", "", false, "qr-code") : "");
-  main.innerHTML = pageHead(config.title, config.copy, '<div class="flex flex-wrap gap-2">' + actions + "</div>") +
-    (view === "members" ? '<section class="panel mb-3"><div class="panel-head"><h2>Cash payment requests</h2><span class="status pending" id="cash-count" aria-live="polite"></span></div><div id="cash-requests"><div class="skeleton"></div></div></section>' : "") +
-    '<section class="panel">' + filters() + (view === "attendance" ? '<p id="attendance-filter" class="muted mb-2"></p>' : "") +
-    '<div id="admin-list" aria-live="polite"><div class="skeleton"></div></div></section>';
+  const list = '<div id="admin-list" aria-live="polite"><div class="skeleton"></div></div>';
+  main.innerHTML = view === "members"
+    ? `<section class="panel owner-members"><header class="owner-section-head"><h1>Members</h1>${actions}</header>${filters()}${list}</section>`
+    : pageHead(config.title, config.copy, '<div class="flex flex-wrap gap-2">' + actions + "</div>") +
+      '<section class="panel">' + filters() + (view === "attendance" ? '<p id="attendance-filter" class="muted mb-2"></p>' : "") + list + '</section>';
   const form = $("#filters");
   if (form?.elements.q) form.elements.q.value = state.q || "";
-  if (form?.elements.status) form.elements.status.value = state.status || "";
   if (form?.elements.date) form.elements.date.value = state.date === "all" ? "" : state.date || "";
-  form?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const query = Object.fromEntries(new FormData(event.currentTarget));
-    state.q = query.q || "";
-    state.status = query.status || "";
+  let searchTimer;
+  const submitFilters = () => {
+    clearTimeout(searchTimer);
+    const query = Object.fromEntries(new FormData(form));
+    state.q = query.q.trim();
     if (view === "attendance") state.date = query.date || "all";
     loadList(1);
+  };
+  form?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitFilters();
   });
+  if (view === "members") {
+    form.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(submitFilters, 220);
+    });
+    viewSignal.addEventListener("abort", () => clearTimeout(searchTimer), { once: true });
+  }
   main.addEventListener("click", listAction);
-  if (view === "attendance" || view === "members") onLive(view === "attendance" ? ["attendance"] : ["membership"], () => loadList(state.page, true));
-  await Promise.all([loadList(), view === "members" && cashRequests()]);
+  if (view === "members") onLive(["finance", "membership"], () => loadList(state.page, true));
+  if (view === "attendance") onLive(["attendance"], () => loadList(state.page, true));
+  await loadList();
 };

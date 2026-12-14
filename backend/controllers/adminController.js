@@ -1,29 +1,59 @@
 const { User, Attendance, Membership, Payment, PersonalTraining } = require("../models");
 const users = require("./userController");
-const { dayAt, shiftDay, activeAt, membershipStatus } = require("../utils/dates");
+const { dayAt, activeAt, membershipStatus, renewalWindowMs } = require("../utils/dates");
 const { timezone } = require("../utils/config");
 const validate = require("../utils/validation");
-const { paymentRows, paymentHistory, statuses } = require("../services/financeService");
+const { paymentRows, paymentHistory, pendingCash, statuses } = require("../services/financeService");
+
+function memberSearch(q) {
+  const pattern = validate.search(q);
+  return [{ name: pattern }, { email: pattern }];
+}
 
 exports.members = async (req, res) => {
   const filter = { role: "user" };
-  if (req.query.q) {
-    const pattern = validate.search(req.query.q);
-    filter.$or = [{ name: pattern }, { email: pattern }];
-  }
+  if (req.query.q) filter.$or = memberSearch(req.query.q);
   if (req.query.status === "active" || req.query.status === "inactive") filter.active = req.query.status === "active";
-  const result = await validate.paginated(User, filter, req.query, { createdAt: -1, _id: -1 });
-  const memberships = await Membership.find({ userId: { $in: result.items.map((user) => user._id) }, startsAt: { $lte: new Date() } })
-    .select("userId planName startsAt expiresAt revokedAt").sort({ expiresAt: -1 }).lean();
-  const byUser = new Map();
-  for (const row of memberships) {
-    const key = String(row.userId);
-    if (!byUser.has(key)) byUser.set(key, row);
-  }
-  res.json({ ...result, items: result.items.map((user) => {
-    const membership = byUser.get(String(user._id));
-    return { ...users.profile(user), membership, membershipStatus: membershipStatus(membership) };
-  }) });
+  const now = new Date();
+  const { page, limit } = validate.paging(req.query);
+  const membershipFilter = req.query.membership === "active"
+    ? { active: true, "membership.expiresAt": { $gt: now }, "membership.revokedAt": null }
+    : req.query.membership === "expired"
+      ? { active: true, "membership.expiresAt": { $lte: now }, "membership.revokedAt": null } : {};
+  const [results, pendingCashCount] = await Promise.all([
+    User.aggregate([
+      { $match: filter },
+      { $lookup: { from: Membership.collection.name, localField: "_id", foreignField: "userId", as: "membership", pipeline: [
+        { $match: { startsAt: { $lte: now } } }, { $sort: { expiresAt: -1, _id: -1 } }, { $limit: 1 },
+        { $project: { userId: 1, planName: 1, startsAt: 1, expiresAt: 1, revokedAt: 1 } },
+      ] } },
+      { $set: { membership: { $first: "$membership" } } },
+      { $match: membershipFilter },
+      { $facet: {
+        items: [{ $sort: { createdAt: -1, _id: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit },
+          { $project: { name: 1, email: 1, phone: 1, role: 1, active: 1, createdAt: 1, photoKey: 1, membership: 1 } }],
+        total: [{ $count: "count" }],
+      } },
+    ]),
+    Payment.countDocuments(pendingCash),
+  ]);
+  const [result] = results;
+  res.json({ page, limit, total: result.total[0]?.count || 0, pendingCashCount, items: result.items.map((user) => ({
+    ...users.profile(user), membership: user.membership, membershipStatus: membershipStatus(user.membership, now),
+  })) });
+};
+
+exports.cashRequests = async (req, res) => {
+  const filter = { ...pendingCash };
+  if (req.query.q) filter.userId = { $in: await User.find({ role: "user", $or: memberSearch(req.query.q) }).distinct("_id") };
+  const [result, globalCount] = await Promise.all([
+    validate.paginated(Payment, filter, req.query, { createdAt: 1, _id: 1 }, { path: "userId", select: "name active +photoKey" }),
+    req.query.q ? Payment.countDocuments(pendingCash) : null,
+  ]);
+  res.json({ ...result, today: dayAt(), pendingCashCount: globalCount ?? result.total, items: result.items.map((row) => ({
+    _id: row._id, memberName: row.memberName, planName: row.planName, amountPaise: row.amountPaise, createdAt: row.createdAt,
+    userId: row.userId && { _id: row.userId._id, name: row.userId.name, active: row.userId.active, photoUrl: users.profile(row.userId).photoUrl },
+  })) });
 };
 
 exports.addMember = async (req, res) => res.status(201).json(users.profile(await users.addMember(req.body)));
@@ -75,14 +105,8 @@ exports.payments = async (req, res) => {
 exports.dashboard = async (req, res) => {
   const now = new Date();
   const today = dayAt(now);
-  const since = shiftDay(today, -6);
-  const lastSixMonths = Array.from({ length: 6 }, (_, index) => {
-    const anchor = new Date(today.slice(0, 7) + "-01T00:00:00Z");
-    anchor.setUTCMonth(anchor.getUTCMonth() - 5 + index);
-    return anchor.toISOString().slice(0, 7);
-  });
-  const monthKey = { $dateToString: { format: "%Y-%m", date: "$date", timezone } };
-  const [totalMembers, membershipStats, attendanceToday, revenueStats, attendanceTrend, recentMembers, recentCheckIns, recentPayments] =
+  const activeMembership = { "membership.revokedAt": null, "membership.expiresAt": activeAt(now).expiresAt };
+  const [totalMembers, [memberships], attendanceToday, [revenue], pendingCashCount, recentMembers, recentCheckIns, recentPayments] =
     await Promise.all([
       User.countDocuments({ role: "user" }),
       Membership.aggregate([
@@ -92,45 +116,37 @@ exports.dashboard = async (req, res) => {
         { $lookup: { from: User.collection.name, localField: "_id", foreignField: "_id", as: "member" } },
         { $match: { "member.active": true } },
         { $facet: {
-          active: [{ $match: { "membership.revokedAt": null, "membership.expiresAt": activeAt(now).expiresAt } }, { $count: "count" }],
-          expired: [{ $match: { "membership.expiresAt": { $lte: now } } }, { $count: "count" }],
+          active: [{ $match: activeMembership }, { $count: "count" }],
+          expired: [{ $match: { "membership.revokedAt": null, "membership.expiresAt": { $lte: now } } }, { $count: "count" }],
           distribution: [
-            { $match: { "membership.revokedAt": null, "membership.expiresAt": { $gt: now } } },
+            { $match: activeMembership },
             { $group: { _id: "$membership.planId", count: { $sum: 1 }, label: { $first: "$membership.planName" } } },
             { $sort: { count: -1, _id: 1 } },
+          ],
+          upcoming: [
+            { $match: { ...activeMembership, "membership.expiresAt": { $gt: now, $lte: new Date(+now + renewalWindowMs) } } },
+            { $sort: { "membership.expiresAt": 1, _id: 1 } }, { $limit: 5 },
+            { $project: { name: { $first: "$member.name" }, planName: "$membership.planName", expiresAt: "$membership.expiresAt" } },
           ],
         } },
       ]),
       Attendance.countDocuments({ attendanceDate: today }),
       Payment.aggregate([
         ...paymentRows({ payments: { status: "paid" }, adjustments: true }),
-        { $facet: {
-          total: [{ $group: { _id: null, sum: { $sum: "$amountPaise" } } }],
-          trend: [
-            { $match: { date: { $gte: new Date(lastSixMonths[0] + "-01T00:00:00+14:00") } } },
-            { $group: { _id: monthKey, value: { $sum: "$amountPaise" } } },
-          ],
-        } },
+        { $group: { _id: null, total: { $sum: "$amountPaise" }, today: { $sum: { $cond: [
+          { $eq: [{ $dateToString: { date: "$date", format: "%Y-%m-%d", timezone } }, today] }, "$amountPaise", 0,
+        ] } } } },
       ]),
-      Attendance.aggregate([
-        { $match: { attendanceDate: { $gte: since, $lte: today } } },
-        { $group: { _id: "$attendanceDate", value: { $sum: 1 } } },
-      ]),
-      User.find({ role: "user" }).select("name email active createdAt").sort({ createdAt: -1 }).limit(5).lean(),
+      Payment.countDocuments(pendingCash),
+      User.find({ role: "user" }).select("name createdAt").sort({ createdAt: -1 }).limit(5).lean(),
       Attendance.find({}).populate("userId", "name").sort({ checkedInAt: -1 }).limit(5).lean(),
-      paymentHistory({ limit: 5 }),
+      paymentHistory({ limit: 5 }, {}, [{ $match: { status: "paid" } }]),
     ]);
-  const memberships = membershipStats[0];
-  const revenue = revenueStats[0];
   res.json({
     today, timezone, totalMembers, attendanceToday, activeMembers: memberships.active[0]?.count || 0,
-    expiredMembers: memberships.expired[0]?.count || 0, revenuePaise: revenue.total[0]?.sum || 0,
-    distribution: memberships.distribution, recentMembers, recentCheckIns, recentPayments: recentPayments.items,
-    revenueTrend: lastSixMonths.map((label) => ({ label, value: revenue.trend.find((row) => row._id === label)?.value || 0 })),
-    attendanceTrend: Array.from({ length: 7 }, (_, i) => {
-      const label = shiftDay(since, i);
-      return { label, value: attendanceTrend.find((row) => row._id === label)?.value || 0 };
-    }),
+    expiredMembers: memberships.expired[0]?.count || 0, revenuePaise: revenue?.total || 0, todayRevenuePaise: revenue?.today || 0,
+    pendingCashCount, upcomingExpirations: memberships.upcoming, distribution: memberships.distribution,
+    recentMembers, recentCheckIns, recentPayments: recentPayments.items,
   });
 };
 

@@ -92,7 +92,7 @@
   }
 
   const ownerSections = [
-    ["overview", "Overview", "layout-dashboard"], ["analytics", "Analytics", "activity"], ["operations", "Gym operations", "settings"], ["members", "Members", "users"], ["plans", "Membership plans", "ticket"],
+    ["dashboard", "Dashboard", "layout-dashboard"], ["analytics", "Analytics", "activity"], ["operations", "Gym operations", "settings"], ["members", "Members", "users"], ["plans", "Membership plans", "ticket"],
     ["trainers", "Trainers", "dumbbell"], ["attendance", "Attendance", "calendar-check"], ["payments", "Payments", "wallet"],
     ["support", "Member support", "circle-help"], ["tours", "Gym tours", "calendar"],
   ];

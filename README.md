@@ -204,7 +204,7 @@ All routes below require the owner role. Member, plan and trainer index routes r
 | Method and path | Purpose |
 | --- | --- |
 | `GET /admin/settings` | Return the gym timezone |
-| `GET /admin/dashboard` | Return counts, revenue, recent activity, trends and active plan distribution |
+| `GET /admin/dashboard` | Return membership counts, today's check-ins and revenue, pending cash approvals, upcoming expirations and recent activity |
 | `GET /admin/members?q=&status=` | Search name or email and filter by `active` or `inactive` account |
 | `POST /admin/members` | Create a member with `name`, `email`, `phone`, `password` |
 | `GET /admin/members/:id/memberships` | Page through the selected member’s membership history |
@@ -294,7 +294,7 @@ The user model gained optional private profile fields and an expiring reset-toke
 
 ## Owner analytics and reports
 
-Open **Analytics** to see total revenue, active memberships, new members, on-time renewals, revenue and attendance trends, popular plans and 30-day retention. Choose a gym-local date range and trend grouping. Active memberships and popular plans reflect current membership coverage.
+Open **Analytics** to compare revenue, retention, renewals and average visits per opening day. Choose a gym-local date preset or a custom range. The monthly revenue and registration charts show six months through the selected end date. The heatmap and weekday chart use check-ins during the selected period, and plan popularity reflects current memberships.
 
 Renewal rate measures on-time renewals among periods that expired in the selected range. Retention measures renewals within 30 days among periods that expired at least 30 days ago. CSV, XLSX and print reports cover analytics, members, memberships, payments and attendance.
 
