@@ -108,6 +108,7 @@ exports.dashboard = async (req, res) => {
   const now = new Date();
   const today = dayAt(now);
   const activeMembership = { "membership.revokedAt": null, "membership.expiresAt": activeAt(now).expiresAt };
+  const expiringMembership = { ...activeMembership, "membership.expiresAt": { $gt: now, $lte: new Date(+now + renewalWindowMs) } };
   const [totalMembers, [memberships], attendanceToday, [revenue], pendingCashCount, recentMembers, recentCheckIns, recentPayments] =
     await Promise.all([
       User.countDocuments({ role: "user" }),
@@ -120,13 +121,14 @@ exports.dashboard = async (req, res) => {
         { $facet: {
           active: [{ $match: activeMembership }, { $count: "count" }],
           expired: [{ $match: { "membership.revokedAt": null, "membership.expiresAt": { $lte: now } } }, { $count: "count" }],
+          expiringSoon: [{ $match: expiringMembership }, { $count: "count" }],
           distribution: [
             { $match: activeMembership },
             { $group: { _id: "$membership.planId", count: { $sum: 1 }, label: { $first: "$membership.planName" } } },
             { $sort: { count: -1, _id: 1 } },
           ],
           upcoming: [
-            { $match: { ...activeMembership, "membership.expiresAt": { $gt: now, $lte: new Date(+now + renewalWindowMs) } } },
+            { $match: expiringMembership },
             { $sort: { "membership.expiresAt": 1, _id: 1 } }, { $limit: 5 },
             { $project: { name: { $first: "$member.name" }, planName: "$membership.planName", expiresAt: "$membership.expiresAt" } },
           ],
@@ -147,7 +149,8 @@ exports.dashboard = async (req, res) => {
   res.json({
     today, timezone, totalMembers, attendanceToday, activeMembers: memberships.active[0]?.count || 0,
     expiredMembers: memberships.expired[0]?.count || 0, revenuePaise: revenue?.total || 0, todayRevenuePaise: revenue?.today || 0,
-    pendingCashCount, upcomingExpirations: memberships.upcoming, distribution: memberships.distribution,
+    pendingCashCount, expiringSoon: memberships.expiringSoon[0]?.count || 0,
+    upcomingExpirations: memberships.upcoming, distribution: memberships.distribution,
     recentMembers, recentCheckIns, recentPayments: recentPayments.items,
   });
 };

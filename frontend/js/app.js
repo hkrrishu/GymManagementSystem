@@ -198,13 +198,26 @@
     }
   }
 
-  function status(value) {
-    const labels = { revoked: "Revoked", none: "No membership", active: "Active", expiring: "Expiring", expired: "Expired", pending: "Pending", "pending-cash": "Awaiting approval",
+  const statusTones = new Map(Object.entries({
+    success: ["active", "available", "present", "paid", "purchased", "approved", "resolved", "reviewed", "published", "completed", "successful"],
+    danger: ["expired", "absent", "failed", "rejected", "revoked"],
+    warning: ["expiring", "pending", "pending-cash", "cash-pending", "requested", "reserved", "open", "awaiting-payment", "awaiting-check-in"],
+    info: ["processing", "in-progress", "unread", "scheduled"],
+    training: ["training", "achievement"],
+  }).flatMap(([tone, values]) => values.map((value) => [value, tone])));
+
+  function statusTone(value) {
+    return statusTones.get(value) || "neutral";
+  }
+
+  function status(value, label) {
+    const labels = { revoked: "Revoked", none: "No membership", active: "Active", expiring: "Expiring soon", expired: "Expired", pending: "Pending", "pending-cash": "Awaiting approval",
       paid: "Paid", failed: "Failed", inactive: "Deactivated", cancelled: "Cancelled", upcoming: "Upcoming",
       "cash-pending": "Cash awaiting confirmation", processing: "Payment being verified", booked: "Booked", reserved: "Reserved",
-      requested: "Interest recorded", purchased: "Purchased", open: "Open", reviewed: "Reviewed", "in-progress": "In progress",
-      resolved: "Resolved", closed: "Closed", approved: "Approved", rejected: "Rejected", completed: "Completed" };
-    return '<span class="status ' + esc(value) + '"><span class="status-dot"></span>' + esc(labels[value] || value) + "</span>";
+      requested: "Requested", purchased: "Purchased", open: "Open", reviewed: "Reviewed", "in-progress": "In progress",
+      resolved: "Resolved", closed: "Closed", approved: "Approved", rejected: "Rejected", completed: "Completed",
+      "awaiting-payment": "Awaiting payment", published: "Published", draft: "Draft", unread: "Unread", read: "Read", scheduled: "Scheduled" };
+    return '<span class="status" data-tone="' + statusTone(value) + '"><span class="status-dot" aria-hidden="true"></span>' + esc(label ?? labels[value] ?? value) + "</span>";
   }
 
   function empty(title, message = "", symbol = "activity") {
@@ -291,13 +304,13 @@
 
   function trainerCard(trainer, action = "", heading = "h3") {
     return `<article class="catalog-card"><div class="trainer-photo">${image(trainer.imageUrl, trainer.name)}</div><${heading}>${esc(trainer.name)}</${heading}>
-      <span class="accent">${esc(trainer.specialization)}</span><p>${esc(trainer.bio)}</p>
+      <span class="semantic-text" data-tone="training">${esc(trainer.specialization)}</span><p>${esc(trainer.bio)}</p>
       <strong class="card-price">${money(trainer.pricePaise)}</strong>${status("active")}${action}</article>`;
   }
 
   function trainerIdentity(trainer, detail = "") {
     const name = trainer.name || trainer.trainerName;
-    return `<span class="avatar profile-avatar trainer-avatar">${esc(initials(name))}${trainer.imageUrl ? image(trainer.imageUrl, name) : ""}</span>
+    return `<span class="avatar profile-avatar trainer-avatar semantic-icon" data-tone="training">${esc(initials(name))}${trainer.imageUrl ? image(trainer.imageUrl, name) : ""}</span>
       <div><h3>${esc(name)}</h3><p class="muted">${esc(trainer.specialization)}</p>
       ${trainer.experienceYears == null ? "" : '<p class="muted">' + trainer.experienceYears + (trainer.experienceYears === 1 ? " year" : " years") + ' of experience</p>'}${detail}</div>`;
   }
@@ -326,7 +339,7 @@
       if (item.status === "paid" && (item.membershipId || item.trainingSubscriptionId)) link = '<a class="text-link" href="/api/user/finance/receipts/' + esc(item._id) + '">Invoice</a>';
       else if (!owner && !cash && item.orderId && item.status !== "paid") link = '<a class="text-link" href="/payment-success.html?order_id=' + encodeURIComponent(item.orderId) + '">Check status</a>';
       return [
-        ...(owner ? [esc(item.memberName || item.userId?.name || "Member")] : []), esc(item.planName) + (item.trainingId ? '<br><small class="muted">Personal training</small>' : ""), cash ? "Cash" : "Cashfree", money(item.amountPaise),
+        ...(owner ? [esc(item.memberName || item.userId?.name || "Member")] : []), esc(item.planName) + (item.trainingId ? '<br><small class="semantic-text" data-tone="training">Personal training</small>' : ""), cash ? "Cash" : "Cashfree", money(item.amountPaise),
         date(item.paidAt || item.createdAt, timezone), esc(item.reference || item.transactionId || item.orderId),
         status(cash && item.status === "pending" ? "pending-cash" : item.status), ...(showLinks ? [link] : []),
       ];
@@ -336,7 +349,7 @@
 
   function pendingCashPanel(host, request, { api, confirm, toast }, onCancel) {
     host.hidden = !request;
-    host.innerHTML = request ? `<section class="panel mb-3"><div class="panel-head"><h2>Cash payment request</h2>${status("pending-cash")}</div>
+    host.innerHTML = request ? `<section class="panel pending-cash-panel mb-3" data-tone="warning"><div class="panel-head"><h2>Cash payment request</h2>${status("pending-cash")}</div>
       <p><strong>${esc(request.planName)} · ${money(request.amountPaise)}</strong></p>
       <p class="muted">Pay the full amount at the gym. Your selected membership will be confirmed once the owner approves payment.</p>
       <button type="button" class="button secondary mt-3">Cancel request</button></section>` : "";
@@ -353,7 +366,8 @@
 
   function attendanceTable(items, timezone = "Asia/Kolkata") {
     return table(["Visit", "Check-in", "Recorded by"], items.map((item) => [
-      dateKey(item.attendanceDate), time(item.checkedInAt, timezone), esc(item.source === "admin" ? "Owner" : "Member"),
+      dateKey(item.attendanceDate), '<span class="semantic-text" data-tone="info">' + time(item.checkedInAt, timezone) + "</span>",
+      esc(item.source === "admin" ? "Owner" : "Member"),
     ]), "No attendance recorded");
   }
 
@@ -415,5 +429,5 @@
   footer();
   setIcons();
   window.Gym = { $, all, esc, icon, reduced, money, date, time, dateKey, api, session, home, nextPath, loginUrl, workspace, toggleWorkspace, initials, avatar, ownerSections, memberSections, pages: {},
-    toast, busy, feedback, validatePassword, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, trainerIdentity, trainingDays, trainingTime, benefitsList, membershipTable, paymentTable, pendingCashPanel, attendanceTable, errorPanel };
+    toast, busy, feedback, validatePassword, status, statusTone, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, trainerIdentity, trainingDays, trainingTime, benefitsList, membershipTable, paymentTable, pendingCashPanel, attendanceTable, errorPanel };
 })();

@@ -49,7 +49,8 @@ Gym.attendanceProgress = async function ({ $, api, dialog, signal, toast, onLive
           '<button class="button secondary">Save goal</button></form>' : '') +
         '</section><h3>Achievements</h3><div class="catalog-grid">' + milestones.map((badge) => {
           const percent = Math.round(badge.progress / badge.target * 100);
-          return '<article class="panel attendance-badge ' + (badge.earnedOn ? "earned" : "") + '"><span class="feature-icon">' +
+          return '<article class="panel attendance-badge ' + (badge.earnedOn ? "earned" : "") + '" data-tone="' +
+            (badge.earnedOn ? "training" : "neutral") + '"><span class="feature-icon">' +
             icon(badge.earnedOn ? "badge-check" : "activity") + '</span><h3>' + esc(badge.title) +
             '</h3><p class="muted mt-2">' + (badge.earnedOn ? "Earned · " + dateKey(badge.earnedOn) :
               "Locked · " + badge.progress + " of " + badge.target) + '</p><div class="progress mt-2" role="progressbar" aria-label="' +

@@ -6,13 +6,13 @@ Gym.pages.attendance = async function attendanceSection({ $, api, content: main,
     const action = record ? '<a class="button primary" href="/dashboard.html#member-calendar">' + icon("calendar-days") + " View attendance calendar</a>" :
       data.eligible ? '<button class="button primary" type="button" data-check-in>' + icon("scan-line") + " Mark Attendance</button>" :
         '<a class="button primary" href="/membership.html">Browse memberships ' + icon("arrow-right") + "</a>";
-    main.innerHTML = `<section class="panel checkin-wrap">
+    main.innerHTML = `<section class="panel checkin-wrap" data-tone="${record ? "success" : data.eligible ? "info" : "neutral"}">
       <span class="success-mark">${icon(record ? "check" : "scan-line")}</span><h1>${heading}</h1>
       ${record ? '<p role="status">Your visit is recorded in your attendance calendar.</p><div class="time-label">' +
         time(record.checkedInAt, data.timezone) + '</div><p>' + date(record.checkedInAt, data.timezone) + ' · ' + esc(data.timezone) + "</p>"
         : data.eligible ? '<p>Active membership · ' + esc(data.membership.planName) + '</p><p>Record today’s gym visit.</p>'
         : "<p>An active gym membership is required to check in.</p>"}
-      ${action}<div id="check-in-error" class="notice mt-3" role="alert" hidden></div>
+      ${action}<div id="check-in-error" class="notice error mt-3" role="alert" hidden></div>
     </section>`;
     $("[data-check-in]")?.addEventListener("click", async (event) => {
       try {

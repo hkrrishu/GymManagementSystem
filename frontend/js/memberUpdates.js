@@ -1,5 +1,6 @@
 Gym.memberUpdates = async function ({ $, api, content, dialog, signal, toast, onLive }, timezone) {
-  const { esc, dateKey, icon, pagination, busy, empty } = Gym;
+  const { esc, dateKey, pagination, busy, empty, status } = Gym;
+  const categoryTones = { training: "training", closure: "neutral", refund: "neutral" };
   const title = (value) => esc(value);
   const stamp = (value) => new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(value));
   const button = $("#member-notices", content);
@@ -9,7 +10,7 @@ Gym.memberUpdates = async function ({ $, api, content, dialog, signal, toast, on
   let current, visibleList;
   function items(records, placeholder, closure = false) {
     return records.length ? '<ul class="activity-list">' + records.map((record) => '<li><div><strong>' + title(record.title) +
-      '</strong><p class="notice-copy">' + esc(record.message) + '</p>' + (closure ? '<small>' +
+      '</strong>' + (closure ? " " + status("closed", "Closure") : "") + '<p class="notice-copy">' + esc(record.message) + '</p>' + (closure ? '<small>' +
       dateKey(record.starts) + ' – ' + dateKey(record.ends) + '</small>' : "") + "</div></li>").join("") + "</ul>" : empty(placeholder);
   }
   async function notifications(page = 1, host) {
@@ -18,9 +19,11 @@ Gym.memberUpdates = async function ({ $, api, content, dialog, signal, toast, on
     count.textContent = data.unread;
     count.hidden = !data.unread;
     button.setAttribute("aria-label", data.unread ? "Notifications, " + data.unread + " unread" : "Notifications");
-    if (host) host.innerHTML = (data.items.length ? '<ul class="activity-list">' + data.items.map((row) => '<li><div><span class="micro-label">' +
-      esc(row.category) + '</span><br><strong>' + title(row.title) + '</strong><p class="notice-copy">' + esc(row.message) +
-      '</p><small>' + stamp(row.date) + (row.readAt ? " · Read" : " · Unread") + '</small></div></li>').join("") + "</ul>" :
+    if (host) host.innerHTML = (data.items.length ? '<ul class="activity-list">' + data.items.map((row) => {
+      return '<li><div><span class="micro-label semantic-text" data-tone="' + (categoryTones[row.category] || "info") + '">' +
+        esc(row.category) + '</span><br><strong>' + title(row.title) + '</strong><p class="notice-copy">' + esc(row.message) +
+        '</p><small>' + stamp(row.date) + '</small></div>' + status(row.readAt ? "read" : "unread") + '</li>';
+    }).join("") + "</ul>" :
       empty("No notifications yet")) + pagination(data, "notice-page");
     return data;
   }
@@ -51,7 +54,7 @@ Gym.memberUpdates = async function ({ $, api, content, dialog, signal, toast, on
         '</section></div><div class="columns mt-3"><section><h3>Gym rules</h3>' + items(data.rules, "No gym rules posted") +
         '</section><section><h3>Opening hours</h3><p class="muted">' +
         (data.schedule ? data.schedule.hours.map((row) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][row.weekday] +
-          " " + esc(row.opens) + "–" + esc(row.closes)).join("<br>") || "Closed all week" : "Opening hours have not been configured") +
+          " " + esc(row.opens) + "–" + esc(row.closes)).join("<br>") || status("closed", "Closed all week") : "Opening hours have not been configured") +
         '</p></section></div>';
     }).catch((error) => { if (!signal.aborted) info.innerHTML = empty("Unable to load gym updates", error.message); });
   updates.addEventListener("toggle", () => {

@@ -1,6 +1,7 @@
 const { publish } = require("../services/events");
 const QRCode = require("qrcode");
 const progress = require("../services/attendanceProgress");
+const { attendanceMonth } = require("../services/attendanceCalendar");
 const { Attendance, AttendanceGoal, Membership, User } = require("../models");
 const { appUrl, timezone } = require("../utils/config");
 const { activeAt, dayAt, dateKey, timestamp } = require("../utils/dates");
@@ -38,13 +39,7 @@ exports.checkIn = async (req, res) => {
   }
 };
 
-exports.month = async (req, res) => {
-  const month = req.query.month === undefined ? dayAt().slice(0, 7) : req.query.month;
-  const start = dateKey(typeof month === "string" ? month + "-01" : null);
-  const items = await Attendance.find({ userId: req.user._id, attendanceDate: { $gte: start, $lte: month + "-31" } })
-    .select("attendanceDate checkedInAt").sort({ attendanceDate: 1 }).lean();
-  res.json({ items, month, today: dayAt(), timezone, total: items.length });
-};
+exports.month = async (req, res) => res.json(await attendanceMonth(req.user._id, req.query.month));
 
 exports.mine = async (req, res) =>
   res.json(await validate.paginated(Attendance, { userId: req.user._id }, req.query, { checkedInAt: -1, _id: -1 }));

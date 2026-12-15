@@ -208,8 +208,8 @@
       else if (member && requests().length) action = '<a class="button secondary" href="#my-training">View request</a>';
       else if (member && assignments().length) action = '<a class="button secondary" href="#my-training">View your trainer</a>';
       else if (member) action = `<button class="button ${trainer.availableSlots ? "primary" : "secondary"}" data-trainer="${trainer._id}" ${trainer.slots.length ? "" : "disabled"}>${trainer.availableSlots ? "Request trainer" : "View slots"}</button>`;
-      const availability = trainer.availableSlots ? '<p class="accent">Available</p>' : '<p class="muted">No available slots</p>';
-      return `<article class="trainer-card"><div class="trainer-identity">${trainerIdentity(trainer, availability)}</div>
+      const availability = status(trainer.availableSlots ? "available" : "unavailable", trainer.availableSlots ? "Available" : "No available slots");
+      return `<article class="trainer-card" data-tone="training"><div class="trainer-identity">${trainerIdentity(trainer, availability)}</div>
         <details class="trainer-details"><summary>Trainer details</summary><p>${esc(trainer.bio)}</p>
           ${trainer.certifications?.length ? '<p>Certifications · ' + esc(trainer.certifications.join(", ")) + '</p>' : ""}</details>
         <div class="trainer-card-footer"><div><strong>${money(trainer.pricePaise)}</strong><p class="muted">per month</p></div>${action}</div></article>`;
@@ -221,10 +221,10 @@
     }
 
     function paymentForm(row) {
-      return `<article class="trainer-card training-payment"><h2>${icon("check-circle")} Training request approved</h2>
+      return `<article class="trainer-card training-payment" data-tone="training"><h2>${icon("check-circle")} Training request approved</h2>
         <p class="muted">Complete your payment to activate personal training.</p><div class="training-summary">
         <h3>${esc(row.trainerName)}</h3><p class="muted">${trainingTime(row.slotStart, true)} · ${account.durationDays} days</p>
-        <strong class="accent">${money(row.pricePaise)}</strong></div>
+        <strong class="semantic-text">${money(row.pricePaise)}</strong></div>
         <form class="stack" data-training-payment="${row._id}" data-price="${row.pricePaise}">
           <fieldset class="training-payment-methods"><legend>Payment method</legend>
             <label class="training-method">${icon("credit-card")}<span><strong>Pay online</strong><small>UPI, cards and net banking</small></span><input type="radio" name="method" value="online" checked></label>
@@ -233,7 +233,7 @@
           <span>I understand that ${esc(account.terms.charAt(0).toLowerCase() + account.terms.slice(1))}</span></label>
           <div data-feedback class="form-feedback" role="alert" hidden></div>
           <button class="button primary training-pay" disabled>Pay ${money(row.pricePaise)}</button></form>
-        <div class="trainer-card-footer"><small class="muted">Reserved until ${date(row.reservedUntil, account.timezone)} · ${Gym.time(row.reservedUntil, account.timezone)}</small>
+        <div class="trainer-card-footer"><small class="semantic-text" data-tone="warning">Reserved until ${date(row.reservedUntil, account.timezone)} · ${Gym.time(row.reservedUntil, account.timezone)}</small>
         ${row.paymentMethod === "cashfree" ? '<a class="text-link" href="/payment-success.html?order_id=' + esc(row.paymentOrderId) + '">Check payment status</a>' : cancelButton(row)}</div></article>`;
     }
 
@@ -249,7 +249,7 @@
         const days = Math.max(0, Math.ceil((new Date(row.expiresAt) - (row.status === "active" ? now : new Date(row.startsAt))) / 86400000));
         const progress = Math.min(100, 100 * days / account.durationDays);
         const renew = row.status === "active" && days <= 7 && account.eligible && active.length === 1 && !pending.length;
-        return `<article class="trainer-card trainer-assignment"><div class="panel-head"><h2>Your personal trainer</h2>${status(row.status)}</div>
+        return `<article class="trainer-card trainer-assignment" data-tone="training"><div class="panel-head"><h2>Your personal trainer</h2>${status(row.status)}</div>
           <div class="trainer-identity">${trainerIdentity(row)}</div><dl class="training-facts">
             <div><dt>${row.status === "active" ? "Remaining" : "Starts"}</dt><dd><strong>${row.status === "active" ? days + (days === 1 ? " day" : " days") : date(row.startsAt, account.timezone)}</strong></dd></div>
             <div><dt>Monthly fee</dt><dd><strong>${money(row.pricePaise)}</strong></dd></div>
@@ -303,10 +303,10 @@
       const host = $("[data-trainer-booking]", modal);
       try {
         const trainer = await api("/trainers/" + trainerId + "/slots");
-        host.innerHTML = `<div class="trainer-identity booking-identity">${trainerIdentity(trainer, '<p class="booking-price"><strong>' + money(trainer.pricePaise) + '</strong> / month</p>')}</div>
+        host.innerHTML = `<div class="trainer-identity booking-identity" data-tone="training">${trainerIdentity(trainer, '<p class="booking-price"><strong>' + money(trainer.pricePaise) + '</strong> / month</p>')}</div>
           <form class="stack booking-form"><h3>Select your training slot</h3><p class="muted">${trainingDays(trainer.workingDays)} · One-hour sessions · ${esc(trainer.timezone)}</p>
           <div class="training-slots" role="group" aria-label="Training times">${trainer.slots.filter((slot) => slot.active || slot.status === "booked" || slot.status === "reserved").map((slot) =>
-            `<button type="button" data-slot="${slot._id}" aria-pressed="false" ${slot.status !== "available" ? "disabled" : ""}>${trainingTime(slot.start)}
+            `<button type="button" data-slot="${slot._id}" data-tone="${Gym.statusTone(slot.status)}" aria-pressed="false" ${slot.status !== "available" ? "disabled" : ""}>${trainingTime(slot.start)}
               <small>${({ available: "Available", reserved: "Reserved", booked: "Booked", disabled: "Unavailable" })[slot.status]}</small></button>`).join("") || '<p class="muted">No slots are configured.</p>'}</div>
           <dl class="training-summary booking-total"><div><dt>Selected slot</dt><dd data-selected>Choose a slot</dd></div><div><dt>Duration</dt><dd>${account.durationDays} days</dd></div>
           <div><dt>Total payable</dt><dd class="accent">${money(trainer.pricePaise)}</dd></div></dl>

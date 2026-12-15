@@ -107,8 +107,8 @@ Gym.analyticsSection = async function ({ $, api, content, state, signal, toast, 
     }));
   }
 
-  function shares(title, description, items, emptyMessage) {
-    return `<section class="analytics-card"><h2>${title}</h2><p>${description}</p><div class="plan-shares">${items.length ?
+  function shares(title, description, items, emptyMessage, tone = "success") {
+    return `<section class="analytics-card" data-tone="${tone}"><h2>${title}</h2><p>${description}</p><div class="plan-shares">${items.length ?
       items.map(({ name, value, share }) => `<div class="plan-share"><div><span>${esc(name)}</span><span>${esc(value)}</span></div>
         <progress aria-label="${esc(name)}" aria-valuetext="${esc(value)}" max="100" value="${share}"></progress></div>`).join("") :
       '<p class="muted">— ' + emptyMessage + '</p>'}</div></section>`;
@@ -118,16 +118,16 @@ Gym.analyticsSection = async function ({ $, api, content, state, signal, toast, 
     const { breakdown, renewal, retention, monthlyRevenue, memberGrowth, attendanceHours, attendanceWeekdays } = result;
     const { memberships, training, total } = breakdown;
     const styles = getComputedStyle(host);
-    const green = styles.getPropertyValue("--accent").trim();
-    const blue = styles.getPropertyValue("--analytics-training").trim();
-    const gold = styles.getPropertyValue("--analytics-cash").trim();
+    const green = styles.getPropertyValue("--semantic-success").trim();
+    const blue = styles.getPropertyValue("--semantic-info").trim();
+    const purple = styles.getPropertyValue("--semantic-training").trim();
     const cards = [
       ["Total revenue", total.total, "wallet"], ["Gym membership revenue", memberships.total, "ticket"],
       ["Personal training revenue", training.total, "dumbbell"], ["Total cash collected", total.cash, "banknote"],
       ["Online payments", total.online, "credit-card"],
     ];
-    const sources = [{ label: "Memberships", color: green, value: memberships.total }, { label: "Personal training", color: blue, value: training.total }];
-    const methods = [{ label: "Online", color: green, value: total.online }, { label: "Cash", color: gold, value: total.cash }];
+    const sources = [{ label: "Memberships", color: green, value: memberships.total }, { label: "Personal training", color: purple, value: training.total }];
+    const methods = [{ label: "Online", color: green, value: total.online }, { label: "Cash", color: blue, value: total.cash }];
     const breakdownRows = [["Gym memberships", memberships], ["Personal training", training], ["Total", total]];
     const performance = [
       ["Revenue growth", result.revenueGrowth, "No revenue in the previous period", "Compared with the previous period"],
@@ -135,7 +135,7 @@ Gym.analyticsSection = async function ({ $, api, content, state, signal, toast, 
       ["Renewal rate", rate(renewal.renewed, renewal.eligible), "No memberships expired in this period", "Renewed on or before expiry"],
     ];
     const performancePanel = `<section class="analytics-card"><h2>Performance</h2><div class="analytics-performance">${performance.map(([name, value, missing, caption]) =>
-      `<div><h3>${name}</h3><strong class="${value == null ? "muted" : ""}">${value == null ? "—" : (name === "Revenue growth" && value > 0 ? "+" : "") + percent(value)}</strong>
+      `<div><h3>${name}</h3><strong class="semantic-text" data-tone="${value == null ? "neutral" : name !== "Revenue growth" ? "info" : value < 0 ? "danger" : "success"}">${value == null ? "—" : (name === "Revenue growth" && value > 0 ? "+" : "") + percent(value)}</strong>
       <p>${value == null ? missing : caption}</p></div>`).join("")}</div></section>`;
     const planShares = result.popularPlans.map((row) => ({ name: row.planName,
       value: decimals.format(row.count), share: 100 * row.count / result.activeMemberships }));
@@ -162,12 +162,12 @@ Gym.analyticsSection = async function ({ $, api, content, state, signal, toast, 
       <span>Net after refunds <strong>${money(result.netRevenuePaise)}</strong></span></div></section>` +
       performancePanel + '<div class="analytics-columns">' +
       shares("Membership plan popularity", "Active memberships at the end of this period", planShares, "No active memberships at period end.") +
-      shares("Trainer popularity", "Paid training bookings during this period", trainerShares, "No paid training bookings during this period.") +
+      shares("Trainer popularity", "Paid training bookings during this period", trainerShares, "No paid training bookings during this period.", "training") +
       '</div><div class="analytics-columns">' +
       `<section class="analytics-card"><h2>Peak attendance hours</h2><p>Check-ins in the gym’s local time</p>${heatmap(attendanceHours)}</section>` +
       chartCard("weekday-attendance", "Attendance by weekday", "Check-ins during the selected period") + '</div>' +
       '<div class="analytics-columns">' +
-      shares("Trainer slot utilization", "Current slots used by paid assignments during this period", slotShares, "No enabled trainer slots within current opening hours.") +
+      shares("Trainer slot utilization", "Current slots used by paid assignments during this period", slotShares, "No enabled trainer slots within current opening hours.", "training") +
       chartCard("member-growth", "Member registration growth", "New registrations by " + memberGrowth.grouping) + '</div>';
 
     const bar = (label, data, color, maxBarThickness = 36) =>
@@ -182,12 +182,12 @@ Gym.analyticsSection = async function ({ $, api, content, state, signal, toast, 
     }
     chart("monthly-revenue", monthlyRevenue.map((row) => monthLabel(row.month)), [
       bar("Memberships", monthlyRevenue.map((row) => row.memberships), green),
-      bar("Personal training", monthlyRevenue.map((row) => row.training), blue),
+      bar("Personal training", monthlyRevenue.map((row) => row.training), purple),
     ], live, { currency: true });
-    chart("weekday-attendance", weekdays, [bar("Check-ins", attendanceWeekdays, green, 28)], live);
+    chart("weekday-attendance", weekdays, [bar("Check-ins", attendanceWeekdays, blue, 28)], live);
     chart("member-growth", memberGrowth.items.map(registrationLabel), [{
-      label: "New members", data: memberGrowth.items.map((row) => row.count), borderColor: green, borderWidth: 2,
-      backgroundColor: "rgba(31,206,126,.11)", pointRadius: 2, pointHoverRadius: 5, fill: true, tension: .25,
+      label: "New members", data: memberGrowth.items.map((row) => row.count), borderColor: blue, borderWidth: 2,
+      backgroundColor: blue + "1c", pointRadius: 2, pointHoverRadius: 5, fill: true, tension: .25,
     }], live, { line: true });
   }
 

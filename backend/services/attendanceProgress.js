@@ -32,11 +32,15 @@ function openingCalendar(from, to, schedules, closures) {
   return opening;
 }
 
-async function calendar(from, to) {
-  const [schedules, closures] = await Promise.all([
+function openingRules(from, to) {
+  return Promise.all([
     GymOperation.find({ kind: "schedule", starts: { $lte: to } }).sort({ starts: 1 }).lean(),
     GymOperation.find({ kind: "closure", starts: { $lte: to }, ends: { $gte: from } }).sort({ starts: 1 }).lean(),
   ]);
+}
+
+async function calendar(from, to) {
+  const [schedules, closures] = await openingRules(from, to);
   return openingCalendar(from, to, schedules, closures);
 }
 
@@ -89,4 +93,4 @@ async function overview(userId, range) {
   return { ...measure(opening, visits, today, monthly), monthly };
 }
 
-module.exports = { monthRange, openingCalendar, calendar, measure, overview };
+module.exports = { monthRange, openingCalendar, openingRules, calendar, measure, overview };

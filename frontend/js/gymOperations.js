@@ -1,5 +1,5 @@
 Gym.ownerOperations = async function ({ $, api, content, dialog, state, signal, toast, onLive }) {
-  const { esc, field, empty, pageHead, pagination, table, feedback, busy } = Gym;
+  const { esc, field, empty, pageHead, pagination, table, feedback, busy, status } = Gym;
   const kinds = { announcement: "Announcements", closure: "Holidays and closures", schedule: "Weekly opening hours", rule: "Gym rules" };
   const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   let rows = [];
@@ -27,9 +27,11 @@ Gym.ownerOperations = async function ({ $, api, content, dialog, state, signal, 
       const data = await api("/admin/gym/" + kind + "?page=" + page, { signal: latest });
       rows = data.items;
       host.innerHTML = table(["Record", "Dates", "Details", "Actions"], rows.map((row) => [
-        esc(row.title || "Weekly schedule"), esc([row.starts, row.ends].filter(Boolean).join(" to ")),
-        row.hours ? row.hours.map((day) => weekdays[day.weekday] + " " + esc(day.opens) + "–" + esc(day.closes)).join("<br>") || "Closed all week" :
-          esc(row.message) + (kind === "announcement" ? "<br>" + (row.archived ? "Archived" : row.published ? "Published" : "Draft") : ""),
+        esc(row.title || "Weekly schedule") + (kind === "closure" ? "<br>" + status("closed", "Closure") : ""),
+        esc([row.starts, row.ends].filter(Boolean).join(" to ")),
+        row.hours ? row.hours.map((day) => weekdays[day.weekday] + " " + esc(day.opens) + "–" + esc(day.closes)).join("<br>") || status("closed", "Closed all week") :
+          esc(row.message) + (row.archived ? "<br>" + status("archived", "Archived") :
+            kind === "announcement" ? "<br>" + status(row.published ? "published" : "draft") : ""),
         '<div class="table-actions">' + action("Edit", "edit", row._id) +
         (kind === "announcement" && (!row.published || row.archived) ? action("Publish", "publish", row._id) : "") +
         (["rule", "announcement"].includes(kind) && !row.archived ? action("Archive", "archive", row._id) : "") + '</div>',

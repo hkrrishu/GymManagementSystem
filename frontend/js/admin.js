@@ -36,35 +36,36 @@ Gym.pages.admin = async function ownerSection(context) {
   function activity(rows, render, label) {
     return rows.length ? '<ul class="activity-list">' + rows.map(render).join("") + "</ul>" : empty(label);
   }
-  function panel(title, content, extra = "") {
-    return `<section class="panel"><div class="panel-head"><h2>${esc(title)}</h2>${extra}</div>${content}</section>`;
+  function panel(title, content, extra = "", attributes = "") {
+    return `<section class="panel"${attributes}><div class="panel-head"><h2>${esc(title)}</h2>${extra}</div>${content}</section>`;
   }
   function drawDashboard(data, live = false) {
     const memberLink = "/admin.html?view=members";
     const metrics = [
-      ["Registered members", data.totalMembers, "users", memberLink + "&tab=all"],
-      ["Active memberships", data.activeMembers, "badge-check", memberLink + "&tab=active"],
-      ["Expired memberships", data.expiredMembers, "clock", memberLink + "&tab=expired"],
-      ["Today’s check-ins", data.attendanceToday, "scan-line", "/admin.html?view=attendance"],
-      ["Today’s revenue", data.todayRevenuePaise, "wallet", "/admin.html?view=payments", true],
+      ["Registered members", data.totalMembers, "users", memberLink + "&tab=all", "plain"],
+      ["Active memberships", data.activeMembers, "badge-check", memberLink + "&tab=active", "success"],
+      ["Expired memberships", data.expiredMembers, "clock", memberLink + "&tab=expired", "danger"],
+      ["Expiring soon", data.expiringSoon, "calendar-days", "#upcoming-expirations", "warning"],
+      ["Today’s check-ins", data.attendanceToday, "scan-line", "/admin.html?view=attendance", "info"],
+      ["Today’s revenue", data.todayRevenuePaise, "wallet", "/admin.html?view=payments", "success", true],
     ];
-    const cards = metrics.map(([label, value, symbol, href, currency]) => `<a class="panel metric dashboard-metric" href="${href}">
+    const cards = metrics.map(([label, value, symbol, href, tone, currency]) => `<a class="panel metric dashboard-metric semantic-metric" data-tone="${tone}" href="${href}">
       ${icon(symbol)}<span>${label}</span><strong data-count="${value}" ${currency ? 'data-money="true"' : ""}>${esc(currency ? money(value) : value.toLocaleString("en-IN"))}</strong></a>`).join("");
-    const pending = `<section class="panel dashboard-pending"><div>${icon("credit-card")}<h2>Pending cash approvals</h2>
-      <span class="status pending">${data.pendingCashCount} pending</span></div>
-      <a class="button ${data.pendingCashCount ? "primary" : "secondary"}" href="${memberLink}&tab=pending-cash">Review requests ${icon("arrow-right")}</a></section>`;
+    const pending = `<section class="panel dashboard-pending" data-tone="warning"><div>${icon("credit-card")}<h2>Pending cash approvals</h2>
+      ${status("pending", data.pendingCashCount + " pending")}</div>
+      <a class="button secondary" href="${memberLink}&tab=pending-cash">Review requests ${icon("arrow-right")}</a></section>`;
     const upcoming = activity(data.upcomingExpirations, (row) => `<li><span class="avatar">${icon("calendar-days")}</span>
-      <div><strong>${esc(row.name)}</strong><small>${esc(row.planName)} · ${date(row.expiresAt, timezone)}</small></div>
+      <div><strong>${esc(row.name)}</strong><small>${esc(row.planName)} · <time class="semantic-text" datetime="${esc(row.expiresAt)}">${date(row.expiresAt, timezone)}</time></small></div>
       ${action("view-expiring", "View", row._id)}</li>`, "No memberships expiring in the next 7 days");
     const events = [
       ...data.recentMembers.map((row) => ({ name: row.name, detail: "Registered", at: row.createdAt, icon: "user-round" })),
       ...data.recentCheckIns.map((row) => ({ name: row.userId?.name || "Member", detail: "Checked in", at: row.checkedInAt, icon: "scan-line" })),
       ...data.recentPayments.map((row) => ({ name: row.memberName || "Member", detail: "Paid " + money(row.amountPaise) + " · " + row.planName, at: row.paidAt || row.createdAt, icon: "wallet" })),
     ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
-    const recent = activity(events, (row) => `<li><span class="avatar">${icon(row.icon)}</span>
+    const recent = activity(events, (row) => `<li><span class="avatar semantic-icon" data-tone="${row.icon === "scan-line" ? "info" : row.icon === "wallet" ? "success" : "neutral"}">${icon(row.icon)}</span>
       <div><strong>${esc(row.name)}</strong><small>${esc(row.detail)}</small></div><time datetime="${esc(row.at)}">${date(row.at, timezone)} · ${time(row.at, timezone)}</time></li>`, "No recent activity");
     main.innerHTML = pageHead("Dashboard", dateKey(data.today)) + `<div class="stack"><div class="metrics dashboard-metrics">${cards}</div>
-      ${pending}<div class="columns dashboard-columns">${panel("Upcoming membership expirations", upcoming, '<span class="muted">Next 7 days</span>')}
+      ${pending}<div class="columns dashboard-columns">${panel("Upcoming membership expirations", upcoming, '<span class="semantic-text">Next 7 days</span>', ' id="upcoming-expirations" data-tone="warning"')}
       ${panel("Recent activity", recent)}</div></div>`;
     for (const row of data.upcomingExpirations) $("[data-id='" + row._id + "']").addEventListener("click", () => memberDetail(row));
     if (!live) animate();
@@ -89,7 +90,7 @@ Gym.pages.admin = async function ownerSection(context) {
       return `<article class="cash-request" aria-label="${esc(member.name)}"><div class="cash-request-head">
         ${Gym.avatar(member)}<div><strong>${esc(member.name)}</strong><p>${esc(row.planName)} · ${money(row.amountPaise)}</p>
         <p><time datetime="${esc(row.createdAt)}">Requested ${requested === dateKey(data.today) ? "today" : requested}</time></p></div>
-        <span class="cash-request-status">Pending</span></div><div class="cash-request-actions">
+        ${status("pending")}</div><div class="cash-request-actions">
         ${action("reject-cash", "Reject", row._id)}${action("approve-cash", "Approve payment", row._id, true)}</div></article>`;
     }).join("") + "</div>" + pagination(data, "page");
   }
@@ -101,11 +102,12 @@ Gym.pages.admin = async function ownerSection(context) {
       '<div class="table-actions">' + action("member", "View", row._id) + action("edit", "Edit", row._id) + "</div>",
     ]), "No members match these filters");
     if (view === "plans") return table(["Plan", "Price", "Duration", "Status", "Actions"], data.items.map((row) => [
-      "<strong>" + esc(row.name) + "</strong>", money(row.pricePaise), row.durationDays + " days", status(row.active ? "active" : "inactive"),
+      "<strong>" + esc(row.name) + "</strong>", money(row.pricePaise), row.durationDays + " days", status(row.active ? "active" : "inactive", row.active ? "Active" : "Inactive"),
       '<div class="table-actions">' + action("edit", "Edit", row._id) + action("associated", "Members", row._id) + "</div>",
     ]), "No membership plans yet");
     return table(["Member", "Visit date", "Check-in", "Recorded by", "Actions"], data.items.map((row) => [
-      "<strong>" + esc(row.userId?.name || "Member") + "</strong>", dateKey(row.attendanceDate), time(row.checkedInAt, timezone),
+      "<strong>" + esc(row.userId?.name || "Member") + "</strong>", dateKey(row.attendanceDate),
+      '<span class="semantic-text" data-tone="info">' + time(row.checkedInAt, timezone) + "</span>",
       row.source === "admin" ? "Owner" : "Member",
       '<div class="table-actions">' + action("edit", "Correct", row._id) + action("remove", "Remove", row._id) + "</div>",
     ]), "No check-ins match these filters");
@@ -474,8 +476,8 @@ Gym.ownerTrainers = async function ({ $, api, content, state, signal, dialog, co
     const configured = row.slots.filter((slot) => slot.active || ["booked", "reserved"].includes(slot.status)).length;
     const booked = row.slots.filter((slot) => ["booked", "reserved"].includes(slot.status)).length;
     const used = configured ? 100 * Math.max(0, booked) / configured : 0;
-    return `<article class="trainer-card"><div class="trainer-owner-top"><div><h2>${esc(row.name)}</h2><p class="muted">${esc(row.specialization)}</p>
-      ${row.active ? "" : status("inactive")}</div><strong class="accent">${money(row.pricePaise)} <small class="muted">/mo</small></strong></div>
+    return `<article class="trainer-card" data-tone="training"><div class="trainer-owner-top"><div><h2>${esc(row.name)}</h2><p class="muted">${esc(row.specialization)}</p>
+      ${row.active ? "" : status("inactive")}</div><strong class="semantic-text">${money(row.pricePaise)} <small class="muted">/mo</small></strong></div>
       <div class="trainer-owner-top"><span class="muted">${row.assignedMembers} assigned ${row.assignedMembers === 1 ? "member" : "members"}</span>
       <span class="accent">${row.availableSlots} free ${row.availableSlots === 1 ? "slot" : "slots"}</span></div>
       <div class="progress" role="progressbar" aria-label="Occupied slots" aria-valuenow="${used}"><span style="--progress:${used}%"></span></div>
@@ -486,11 +488,11 @@ Gym.ownerTrainers = async function ({ $, api, content, state, signal, dialog, co
     const assigned = tab === "active";
     const cash = tab === "cash";
     const name = row.userId?.name || "Member";
-    return `<article class="trainer-card trainer-review"><div class="trainer-owner-top"><div><h2>${esc(name)}</h2>
-      <p class="muted">${assigned ? "Trainer" : "Requested"} ${esc(row.trainerName)}</p></div>${status(row.status)}</div>
+    return `<article class="trainer-card trainer-review" data-tone="training"><div class="trainer-owner-top"><div><h2>${esc(name)}</h2>
+      <p class="semantic-text">${assigned ? "Trainer" : "Requested"} ${esc(row.trainerName)}</p></div>${status(row.status === "approved" ? "awaiting-payment" : row.status)}</div>
       <dl class="training-facts"><div><dt>Training slot</dt><dd>${trainingTime(row.slotStart, true)}</dd></div><div><dt>Monthly fee</dt><dd>${money(row.pricePaise)}</dd></div>
       <div><dt>Schedule</dt><dd>${trainingDays(row.workingDays)}</dd></div>
-      <div><dt>${assigned ? "Expires" : "Gym membership"}</dt><dd>${assigned ? date(row.expiresAt, state.timezone) : row.gymActive ? '<span class="accent">Active</span>' : "Inactive"}</dd></div>
+      <div><dt>${assigned ? "Expires" : "Gym membership"}</dt><dd>${assigned ? date(row.expiresAt, state.timezone) : status(row.gymActive ? "active" : "inactive", row.gymActive ? "Active" : "Inactive")}</dd></div>
       ${cash ? '<div><dt>Reserved until</dt><dd>' + date(row.reservedUntil, state.timezone) + ' · ' + Gym.time(row.reservedUntil, state.timezone) + '</dd></div>' : ""}</dl>
       ${assigned ? "" : '<div class="cash-request-actions">' + button(cash ? "decline-cash" : "reject", "Reject", row._id) +
         button(cash ? "approve-cash" : "approve", cash ? "Approve payment" : "Approve request", row._id, true) + '</div>'}</article>`;
@@ -588,7 +590,7 @@ Gym.ownerTrainers = async function ({ $, api, content, state, signal, dialog, co
         const unavailable = !fits(slot) || (!enabled && overlapsSelected(slot));
         const label = occupied ? (slot.status === "booked" ? "Booked" : "Reserved") : enabled ? "Available" :
           !dayCount ? "Select working days" : !fits(slot) ? "Outside opening hours" : unavailable ? "Overlaps another slot" : "Unavailable";
-        return `<button type="button" class="slot-choice ${occupied ? "slot-" + slot.status : ""}" data-time="${slot.start}"
+        return `<button type="button" class="slot-choice ${occupied ? "slot-" + slot.status : ""}" data-time="${slot.start}" data-tone="${Gym.statusTone(occupied ? slot.status : enabled ? "available" : "unavailable")}"
           aria-pressed="${enabled || (occupied && slot.active)}" ${occupied || unavailable ? "disabled" : ""}>
           <span>${trainingTime(slot.start, true)}</span><small>${label}</small></button>`;
       };

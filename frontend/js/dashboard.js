@@ -7,8 +7,8 @@ Gym.pages.dashboard = async function memberSection(context) {
   let timezone;
 
   function trainingPanel(rows) {
-    return `<section class="panel"><div class="panel-head"><h2>Personal training</h2><a class="text-link" href="/trainers.html">Browse trainers ${icon("arrow-up-right")}</a></div>
-      ${rows.length ? '<ul class="activity-list">' + rows.map((row) => `<li><span class="avatar">${icon("dumbbell")}</span><div><strong>${esc(row.trainerName)}</strong>
+    return `<section class="panel" data-tone="training"><div class="panel-head"><h2>Personal training</h2><a class="text-link semantic-text" href="/trainers.html">Browse trainers ${icon("arrow-up-right")}</a></div>
+      ${rows.length ? '<ul class="activity-list">' + rows.map((row) => `<li><span class="avatar semantic-icon">${icon("dumbbell")}</span><div><strong>${esc(row.trainerName)}</strong>
       <small>${esc(row.trainerId?.specialization || "Personal training")}</small></div>${status(row.status)}</li>`).join("") + "</ul>"
         : empty("No trainer selected", "Explore trainers and request a training slot.", "dumbbell")}</section>`;
   }
@@ -135,9 +135,9 @@ Gym.pages.dashboard = async function memberSection(context) {
       <section class="panel member-workout"><h2>Today’s workout</h2><div data-workout aria-live="polite"><div class="skeleton"></div></div></section>
     </div>
     <div class="member-dashboard-metrics">
-      <article class="panel metric">${icon("calendar-check")}<strong data-monthly-visits data-count="${data.monthAttendance}">${data.monthAttendance}</strong><span>Monthly visits</span></article>
-      <article class="panel metric">${icon("flame")}<strong data-current-streak>—</strong><span>Current streak</span></article>
-      <article class="panel metric">${icon("trophy")}<strong data-best-streak>—</strong><span>Best streak</span></article>
+      <article class="panel metric semantic-metric" data-tone="info">${icon("calendar-check")}<strong data-monthly-visits data-count="${data.monthAttendance}">${data.monthAttendance}</strong><span>Monthly visits</span></article>
+      <article class="panel metric semantic-metric" data-tone="warning">${icon("flame")}<strong data-current-streak>—</strong><span>Current streak</span></article>
+      <article class="panel metric semantic-metric" data-tone="training">${icon("trophy")}<strong data-best-streak>—</strong><span>Best streak</span></article>
     </div>
     <div class="member-dashboard-pair member-dashboard-lower">
       <section class="panel" id="member-calendar" aria-label="Attendance calendar"><div class="skeleton"></div></section>
@@ -147,7 +147,7 @@ Gym.pages.dashboard = async function memberSection(context) {
           <div class="member-goal-ring" role="progressbar" aria-label="Monthly attendance goal" data-goal-progress>
             <div class="member-goal-center"><strong data-goal-percent>—</strong><small class="muted" data-goal-count></small></div>
           </div><p class="muted" data-goal-message></p></section>
-        <section class="panel member-training"><h2>Personal training</h2><div data-training-summary><div class="skeleton"></div></div></section>
+        <section class="panel member-training" data-tone="training"><h2>Personal training</h2><div data-training-summary><div class="skeleton"></div></div></section>
       </div>
     </div>
     <nav class="member-shortcuts" aria-label="Dashboard shortcuts">${shortcuts.map(([title, glyph, href]) =>
@@ -190,6 +190,7 @@ Gym.pages.dashboard = async function memberSection(context) {
         <a class="text-link" href="${pendingOnly ? "/membership.html#pending-cash" : "/membership.html#catalogue"}">${pendingOnly ? "View request" : "View membership"} ${icon("arrow-right")}</a></div>`}
       ${pending && active ? '<p class="member-pending-summary">Cash renewal awaiting approval <a href="/membership.html#pending-cash" class="text-link">View request</a></p>' : ""}`;
     if (previousMarkup !== markup) {
+      membershipHost.dataset.tone = Gym.statusTone(label);
       membershipHost.innerHTML = markup;
       previousMarkup = markup;
     }
@@ -200,6 +201,7 @@ Gym.pages.dashboard = async function memberSection(context) {
     if (!workout) return;
     const { record } = workout;
     const allowed = workout.eligible && eligible;
+    workoutHost.dataset.tone = record ? "success" : allowed ? "info" : "neutral";
     const summary = record
       ? `<div class="workout-status">${icon("check-circle")}<h3 tabindex="-1">Checked in</h3></div>
         <p>Attendance recorded at ${Gym.time(record.checkedInAt, workout.timezone)}.</p>
@@ -266,11 +268,12 @@ Gym.pages.dashboard = async function memberSection(context) {
     }
     const link = pending?.status === "approved" ? "Complete payment" : pending ? "View training request" : "View training";
     const days = assignment?.status === "active" ? Math.max(0, Math.ceil((Date.parse(assignment.expiresAt) - Date.parse(trainingAccount.serverNow)) / dayMs)) : 0;
-    trainingHost.innerHTML = `<div class="member-training-name"><strong>${esc(display.trainerName)}</strong>${status(display.status)}</div>
+    const trainingStatus = (row) => status(row.status === "approved" ? "awaiting-payment" : row.status);
+    trainingHost.innerHTML = `<div class="member-training-name"><strong>${esc(display.trainerName)}</strong>${trainingStatus(display)}</div>
       <p class="muted">${Gym.trainingDays(display.workingDays)} · ${Gym.trainingTime(display.slotStart, true)}</p>
       ${assignment ? '<p class="muted">' + (assignment.status === "upcoming" ? "Starts " + date(assignment.startsAt, trainingTimezone) :
         days + (days === 1 ? " day left" : " days left")) + '</p>' : ""}
-      ${assignment && pending ? '<p class="muted">Renewal · ' + status(pending.status) + '</p>' : ""}
+      ${assignment && pending ? '<p class="muted">Renewal · ' + trainingStatus(pending) + '</p>' : ""}
       <a class="text-link" href="/trainers.html#my-training">${link} ${icon("arrow-right")}</a>`;
   }
 
@@ -311,6 +314,6 @@ Gym.pages.dashboard = async function memberSection(context) {
     refreshTraining(),
     Gym.attendanceProgress(context, data.today),
     Gym.memberUpdates(context, timezone),
-    mountAttendanceCalendar($("#member-calendar"), data.today, { api, state, onLive, compact: true }),
+    mountAttendanceCalendar($("#member-calendar"), data.today, { api, state, onLive, signal, compact: true }),
   ]);
 };
