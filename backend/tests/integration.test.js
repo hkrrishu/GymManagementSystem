@@ -557,6 +557,14 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     const result = await get("/admin/analytics", owner.cookie);
     assert.equal(result.status, 200, JSON.stringify(result.data));
     assert.equal(result.data.totalRevenuePaise, result.data.revenueTrend.reduce((sum, row) => sum + row.amountPaise, 0));
+    const { memberships, training, total } = result.data.breakdown;
+    assert.equal(total.total, memberships.total + training.total);
+    assert.equal(total.total, total.cash + total.online);
+    assert.equal(total.total, result.data.totalRevenuePaise);
+    assert.equal(total.total, result.data.monthlyRevenue.reduce((sum, row) => sum + row.memberships + row.training, 0));
+    assert.ok(training.total > 0);
+    assert.equal(result.data.historicalRefundsPaise, 10000);
+    assert.equal(result.data.netRevenuePaise, total.total - result.data.historicalRefundsPaise);
     assert.ok(result.data.activeMemberships > 0);
     const headers = { Cookie: owner.cookie };
     const csv = await fetch(host + "/api/admin/reports/members?format=csv", { headers });

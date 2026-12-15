@@ -5,7 +5,7 @@ const { dayAt, dateKey, dayMs } = require("../utils/dates");
 const { timezone } = require("../utils/config");
 const { fail, id, paging } = require("../utils/validation");
 
-function transactions(query, { revenue = false } = {}) {
+function transactions(query, { revenue = false, deduplicate = revenue } = {}) {
   const today = dayAt();
   const from = dateKey(query.from || today.slice(0, 7) + "-01");
   const to = dateKey(query.to || today);
@@ -16,8 +16,9 @@ function transactions(query, { revenue = false } = {}) {
   const pipeline = [
     ...paymentRows({
       payments: { ...(revenue || query.status ? { status: revenue ? "paid" : query.status } : {}),
-        $or: [{ paidAt: near }, { paidAt: null, createdAt: near }] },
-      entries: { date: near }, adjustments: revenue,
+        ...(revenue ? { paidAt: near } : { $or: [{ paidAt: near },
+          { paidAt: null, createdAt: near, ...(deduplicate && { status: { $ne: "paid" } }) }] }) },
+      entries: { date: near }, adjustments: revenue, deduplicate,
     }),
     { $set: { day: { $dateToString: { date: "$date", format: "%Y-%m-%d", timezone } } } },
     { $match: { day: { $gte: from, $lte: to }, ...(query.status ? { status: query.status } : {}) } },

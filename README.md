@@ -296,7 +296,7 @@ The user model gained optional private profile fields and an expiring reset-toke
 
 ## Owner analytics and reports
 
-Open **Analytics** to compare revenue, retention, renewals and average visits per opening day. Choose a gym-local date preset or a custom range. The monthly revenue and registration charts show six months through the selected end date. The heatmap and weekday chart use check-ins during the selected period, and plan popularity reflects current memberships.
+Open **Analytics** to compare membership and training revenue by cash and online payment. The selected gym-local period applies to collections, refunds, registrations and attendance. Revenue shows successful collections before historical refunds, with net revenue tracked separately. Plan popularity uses membership coverage at the end of the period, and slot utilization shows the share of currently enabled slots used by paid assignments during the period.
 
 Renewal rate measures on-time renewals among periods that expired in the selected range. Retention measures renewals within 30 days among periods that expired at least 30 days ago. CSV, XLSX and print reports cover analytics, members, memberships, payments and attendance.
 
