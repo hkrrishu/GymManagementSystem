@@ -2,7 +2,7 @@ const { Schema, model } = require("mongoose");
 const schema = new Schema({
   _id: String,
   userId: { type: Schema.Types.ObjectId, required: true },
-  category: { type: String, enum: ["membership", "payment", "refund", "dues", "announcement", "closure", "feedback", "support"], required: true },
+  category: { type: String, enum: ["membership", "payment", "training", "refund", "dues", "announcement", "closure", "feedback", "support"], required: true },
   title: { type: String, required: true },
   message: String,
   date: { type: Date, required: true },

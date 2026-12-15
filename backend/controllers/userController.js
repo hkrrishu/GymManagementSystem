@@ -4,6 +4,8 @@ const { startSession, clearSession } = require("../middleware/auth");
 const { notify } = require("../services/emailService");
 const { timezone, jwtSecret } = require("../utils/config");
 const lifecycle = require("../services/membershipService");
+const training = require("../services/trainingService");
+const { refreshExpiredTraining } = require("./paymentController");
 const { paymentHistory, pendingCash, paymentTerms } = require("../services/financeService");
 const { dayAt, dateKey, dayMs, membershipStatus } = require("../utils/dates");
 const validate = require("../utils/validation");
@@ -48,7 +50,8 @@ async function memberOverview(user) {
   ]);
   const membership = periods.current || last;
   return {
-    user: privateProfile(user), membership, trainings, attendanceTotal, monthAttendance, payments: payments.items, today, timezone,
+    user: privateProfile(user), membership, trainings: trainings.map((row) => training.view(row, now)),
+    attendanceTotal, monthAttendance, payments: payments.items, today, timezone,
     pendingCash: pending, paymentTerms,
     upcoming: periods.upcoming, renewal: periods.renewal, serverNow: now,
     membershipStatus: membershipStatus(membership, now),
@@ -108,8 +111,11 @@ exports.updateProfile = async (req, res) => {
   res.json({ user: privateProfile(user) });
 };
 exports.dashboard = async (req, res) => res.json(await memberOverview(req.user));
-exports.paymentHistory = async (req, res) =>
-  res.json(await paymentHistory(req.query, { userId: req.user._id }));
+exports.paymentHistory = async (req, res) => {
+  const filter = { userId: req.user._id };
+  await refreshExpiredTraining(filter);
+  res.json(await paymentHistory(req.query, filter));
+};
 exports.addMember = addMember;
 exports.fields = fields;
 exports.profile = profile;

@@ -2,7 +2,7 @@ const { User } = require("../models");
 const { fail } = require("../utils/validation");
 
 const clients = new Set();
-const topics = new Set(["attendance", "membership", "finance", "notifications", "gym", "feedback", "support", "tours"]);
+const topics = new Set(["attendance", "membership", "finance", "training", "notifications", "gym", "feedback", "support", "tours"]);
 function send(client, frame) {
   if (client.res.destroyed || client.res.writableEnded) return;
   if (client.res.writableLength > 8192) client.res.destroy();

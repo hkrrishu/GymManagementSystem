@@ -1,8 +1,8 @@
-const { FinanceEntry, Membership, Payment, User } = require("../models");
+const { FinanceEntry, Membership, Payment, PersonalTraining, User } = require("../models");
 const { paging } = require("../utils/validation");
 
 const statuses = ["paid", "pending", "failed", "cancelled", "rejected"];
-const pendingCash = { method: "cash", status: "pending", checkoutOpen: true };
+const pendingCash = { method: "cash", status: "pending", checkoutOpen: true, trainingId: null };
 const paymentTerms = "Membership payments are non-refundable, except where required by law.";
 
 function paymentRows({ payments = {}, entries = {}, adjustments = false } = {}) {
@@ -10,7 +10,7 @@ function paymentRows({ payments = {}, entries = {}, adjustments = false } = {}) 
     { $match: payments },
     { $project: {
       planName: 1, userId: 1, memberName: 1, orderId: 1, transactionId: 1, status: 1,
-      amountPaise: 1, createdAt: 1, paidAt: 1, checkoutOpen: 1, planId: 1,
+      amountPaise: 1, createdAt: 1, paidAt: 1, checkoutOpen: 1, planId: 1, trainingId: 1,
       reference: { $ifNull: ["$transactionId", "$orderId"] },
       method: { $ifNull: ["$method", "cashfree"] }, date: { $ifNull: ["$paidAt", "$createdAt"] },
     } },
@@ -29,8 +29,10 @@ const rowDetails = [
   { $lookup: { from: User.collection.name, localField: "userId", foreignField: "_id", as: "member" } },
   { $set: { memberName: { $ifNull: ["$memberName", { $first: "$member.name" }] }, paymentId: { $ifNull: ["$paymentId", "$_id"] } } },
   { $lookup: { from: Membership.collection.name, localField: "paymentId", foreignField: "paymentId", as: "membership" } },
+  { $lookup: { from: PersonalTraining.collection.name, localField: "paymentId", foreignField: "paymentId", as: "training" } },
   { $set: { membershipId: { $ifNull: ["$membershipId", { $first: "$membership._id" }] } } },
-  { $unset: ["member", "membership"] },
+  { $set: { trainingSubscriptionId: { $first: "$training._id" } } },
+  { $unset: ["member", "membership", "training"] },
 ];
 
 const latest = { date: -1, _id: -1 };

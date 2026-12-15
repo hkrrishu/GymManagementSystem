@@ -201,6 +201,7 @@
   function status(value) {
     const labels = { revoked: "Revoked", none: "No membership", active: "Active", expiring: "Expiring", expired: "Expired", pending: "Pending", "pending-cash": "Awaiting approval",
       paid: "Paid", failed: "Failed", inactive: "Deactivated", cancelled: "Cancelled", upcoming: "Upcoming",
+      "cash-pending": "Cash awaiting confirmation", processing: "Payment being verified", booked: "Booked", reserved: "Reserved",
       requested: "Interest recorded", purchased: "Purchased", open: "Open", reviewed: "Reviewed", "in-progress": "In progress",
       resolved: "Resolved", closed: "Closed", approved: "Approved", rejected: "Rejected", completed: "Completed" };
     return '<span class="status ' + esc(value) + '"><span class="status-dot"></span>' + esc(labels[value] || value) + "</span>";
@@ -294,15 +295,38 @@
       <strong class="card-price">${money(trainer.pricePaise)}</strong>${status("active")}${action}</article>`;
   }
 
+  function trainerIdentity(trainer, detail = "") {
+    const name = trainer.name || trainer.trainerName;
+    return `<span class="avatar profile-avatar trainer-avatar">${esc(initials(name))}${trainer.imageUrl ? image(trainer.imageUrl, name) : ""}</span>
+      <div><h3>${esc(name)}</h3><p class="muted">${esc(trainer.specialization)}</p>
+      ${trainer.experienceYears == null ? "" : '<p class="muted">' + trainer.experienceYears + (trainer.experienceYears === 1 ? " year" : " years") + ' of experience</p>'}${detail}</div>`;
+  }
+
+  function trainingDays(days = []) {
+    const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const order = days.map((day) => (day + 6) % 7).sort((a, b) => a - b);
+    if (!order.length) return "Schedule unavailable";
+    if (order.length === 7) return "Every day";
+    if (order.length > 2 && order.at(-1) - order[0] === order.length - 1) return names[(order[0] + 1) % 7] + " – " + names[(order.at(-1) + 1) % 7];
+    return order.map((day) => names[(day + 1) % 7]).join(", ");
+  }
+
+  function trainingTime(start, range = false) {
+    if (!start) return "—";
+    const [hour, minute] = start.split(":").map(Number);
+    const format = (value) => (value % 12 || 12) + (minute ? ":" + String(minute).padStart(2, "0") : "") + (value < 12 ? " AM" : " PM");
+    return format(hour) + (range ? " – " + format((hour + 1) % 24) : "");
+  }
+
   function paymentTable(items, owner = false, timezone = "Asia/Kolkata", showLinks = !owner) {
     const headings = [...(owner ? ["Member"] : []), "Plan", "Method", "Amount", "Date", "Reference", "Status", ...(showLinks ? ["Details"] : [])];
     const rows = items.map((item) => {
       const cash = item.method === "cash";
       let link = "—";
-      if (item.status === "paid" && item.membershipId) link = '<a class="text-link" href="/api/user/finance/receipts/' + esc(item._id) + '">Invoice</a>';
+      if (item.status === "paid" && (item.membershipId || item.trainingSubscriptionId)) link = '<a class="text-link" href="/api/user/finance/receipts/' + esc(item._id) + '">Invoice</a>';
       else if (!owner && !cash && item.orderId && item.status !== "paid") link = '<a class="text-link" href="/payment-success.html?order_id=' + encodeURIComponent(item.orderId) + '">Check status</a>';
       return [
-        ...(owner ? [esc(item.memberName || item.userId?.name || "Member")] : []), esc(item.planName), cash ? "Cash" : "Cashfree", money(item.amountPaise),
+        ...(owner ? [esc(item.memberName || item.userId?.name || "Member")] : []), esc(item.planName) + (item.trainingId ? '<br><small class="muted">Personal training</small>' : ""), cash ? "Cash" : "Cashfree", money(item.amountPaise),
         date(item.paidAt || item.createdAt, timezone), esc(item.reference || item.transactionId || item.orderId),
         status(cash && item.status === "pending" ? "pending-cash" : item.status), ...(showLinks ? [link] : []),
       ];
@@ -391,5 +415,5 @@
   footer();
   setIcons();
   window.Gym = { $, all, esc, icon, reduced, money, date, time, dateKey, api, session, home, nextPath, loginUrl, workspace, toggleWorkspace, initials, avatar, ownerSections, memberSections, pages: {},
-    toast, busy, feedback, validatePassword, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, benefitsList, membershipTable, paymentTable, pendingCashPanel, attendanceTable, errorPanel };
+    toast, busy, feedback, validatePassword, status, empty, pageHead, table, pagination, dialog, confirm, field, planCard, trainerCard, trainerIdentity, trainingDays, trainingTime, benefitsList, membershipTable, paymentTable, pendingCashPanel, attendanceTable, errorPanel };
 })();

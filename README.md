@@ -163,7 +163,8 @@ Most lists accept `page` and `limit` and return `{ items, page, limit, total }`.
 | `GET /user/payments` | Member | Page through the member’s own payments |
 | `GET /membership` | Public | Browse active membership plans |
 | `GET /trainers` | Public | Browse active trainers |
-| `POST /trainers/:id/request` | Member | Register interest in a trainer, idempotently |
+| `GET /trainers/:id/slots`, `GET /trainers/mine` | Member | See slot availability and personal training status |
+| `POST /trainers/:id/request` | Member | Request a recurring slot using `slotId` |
 
 Mobile numbers use a 10-digit Indian number with an optional `+91` prefix. Send the registration password as entered. It must have at least eight characters with at most 72 UTF-8 bytes. The owner role is available through the setup command.
 
@@ -216,7 +217,8 @@ All routes below require the owner role. Member, plan and trainer index routes r
 | `GET /admin/plans/:id/members` | Page through associated purchases with member details |
 | `GET /admin/trainers` | List trainers including inactive entries |
 | `POST /admin/trainers`, `PUT /admin/trainers/:id` | Create or edit a trainer |
-| `GET /admin/trainers/:id/members` | Page through training records with member details |
+| `PUT /admin/trainers/:id/schedule` | Set working days and one-hour slots |
+| `GET /admin/trainers/queue`, `GET /admin/trainers/:id/members` | Review requests, pending cash payments and assignments |
 | `GET /admin/attendance?date=&q=` | Filter by gym date or `all`, and by member name or email. Defaults to today |
 | `POST /admin/attendance`, `PUT /admin/attendance/:id` | Enter or correct a check-in with `userId` and ISO `checkedInAt` including a timezone |
 | `DELETE /admin/attendance/:id` | Remove an incorrect record |

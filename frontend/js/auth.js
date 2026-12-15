@@ -2,7 +2,8 @@
   const { $, icon, field, api, busy, feedback, nextPath, session } = Gym;
   const signup = document.body.dataset.screen === "signup";
   const main = $("#main");
-  const next = new URLSearchParams(location.search).get("next");
+  const params = new URLSearchParams(location.search);
+  const next = params.get("next");
   const other = (signup ? "/login.html" : "/signup.html") + (next ? "?next=" + encodeURIComponent(next) : "");
   const password = `<label class="field"><span>Password</span><span class="password-field">
     <input id="auth-password" name="password" type="password" required ${signup ? 'minlength="8"' : ""} maxlength="72" autocomplete="${signup ? "new-password" : "current-password"}">
@@ -16,25 +17,20 @@
     </aside>
     <section class="auth-form"><h1>${signup ? "Create your account" : "Log in"}</h1>
       <p>${signup ? "Join GymPulse as a gym member." : "Sign in with your email or mobile number."}</p>
+      ${!signup && params.get("reset") === "success" ? '<p class="notice success" role="status">Password updated. Log in with your new password.</p>' : ""}
       <form class="stack">
         ${signup ? field("name", "Full name", "", "text", { required: "", maxlength: 80, autocomplete: "name" }) +
           field("email", "Email", "", "email", { required: "", maxlength: 254, autocomplete: "email" }) +
           field("phone", "Indian mobile number", "", "tel", { required: "", maxlength: 16, autocomplete: "tel" }) :
           field("identifier", "Email or mobile number", "", "text", { required: "", maxlength: 254, autocomplete: "username" })}
         ${password}
+        ${signup ? "" : '<a href="/forgot-password.html" class="text-link">Forgot password?</a>'}
         <div class="form-feedback" data-feedback role="alert" hidden></div>
         <button type="submit" class="button primary">${signup ? "Create account" : "Log in"} ${icon("arrow-right")}</button>
       </form>
       <p>${signup ? "Already a member?" : "New to GymPulse?"} <a class="text-link" href="${other}">${signup ? "Log in" : "Create an account"}</a></p>
     </section>`;
 
-  if (!signup) {
-    const link = document.createElement("a");
-    link.href = "/forgot-password.html";
-    link.className = "text-link mt-3";
-    link.textContent = "Forgot password?";
-    $("form", main).after(link);
-  }
   const form = $("form", main);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

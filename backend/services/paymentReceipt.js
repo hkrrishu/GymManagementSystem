@@ -82,9 +82,9 @@ function render(output, entry, membership, memberName, reference) {
   detail("Receipt number", number);
   detail("Member", memberName);
   detail("Member ID", entry.userId);
-  section("MEMBERSHIP DETAILS");
-  detail("Plan", membership.planName);
-  detail("Membership validity (UTC)", membership.startsAt.toISOString() + " to " + membership.expiresAt.toISOString());
+  section(entry.trainingId ? "PERSONAL TRAINING DETAILS" : "MEMBERSHIP DETAILS");
+  detail(entry.trainingId ? "Trainer" : "Plan", entry.trainingId ? membership.trainerName : membership.planName);
+  detail("Validity (UTC)", membership.startsAt.toISOString() + " to " + membership.expiresAt.toISOString());
   section("PAYMENT DETAILS");
   detail("Payment date (UTC)", entry.date.toISOString());
   detail("Payment method", entry.method === "cash" ? "Cash" : "Cashfree");

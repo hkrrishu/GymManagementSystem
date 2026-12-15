@@ -10,6 +10,12 @@ const templates = {
   welcome: { title: "Welcome to GymPulse", description: "Your member account is ready. Explore the available memberships and check in when you train.", button: "Explore memberships", path: "/membership.html" },
   activation: { title: "Your membership is active", description: "Your verified payment has activated your gym membership. You can now check in at the gym.", button: "View membership", path: "/dashboard.html" },
   payment: { title: "Payment confirmed", description: "Your membership payment has been recorded. Your transaction details are below.", button: "View payment history", path: "/profile.html#payment-history" },
+  trainingRequested: { title: "Training request received", description: "The gym owner will review your personal training request.", button: "View request", path: "/trainers.html#my-training" },
+  trainingApproved: { title: "Training request approved", description: "Your slot is reserved for 24 hours. Complete payment to confirm your personal training.", button: "Complete payment", path: "/trainers.html#my-training" },
+  trainingRejected: { title: "Training request rejected", description: "Your training request was declined. You can browse other available slots.", button: "Explore trainers", path: "/trainers.html" },
+  trainingPayment: { title: "Training payment confirmed", description: "Your personal training payment has been recorded.", button: "View payment history", path: "/profile.html#payment-history" },
+  trainingCashRejected: { title: "Training cash payment declined", description: "Check your reservation to see whether you can choose a different payment method.", button: "View training request", path: "/trainers.html#my-training" },
+  trainingActive: { title: "Personal training confirmed", description: "Your personal training period and schedule are available in GymPulse.", button: "View personal training", path: "/trainers.html#my-training" },
   reminder: { title: "Your membership ends soon", description: "Review your expiry date and the plans available at the gym.", button: "View account", path: "/dashboard.html" },
   renewal: { title: "Membership renewed", description: "Your confirmed renewal dates are below.", button: "View membership", path: "/dashboard.html" },
 };

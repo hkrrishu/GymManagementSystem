@@ -109,10 +109,10 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.ok(trainer._id);
     assert.equal((await put("/admin/trainers/" + trainer._id, { ...trainerFields, bio: "New profile" }, owner.cookie)).data.bio, "New profile");
     assert.equal((await get("/trainers")).data.total, 1);
-    assert.equal((await post("/trainers/" + trainer._id + "/request", {}, ash.cookie)).data.request.status, "requested");
-    assert.equal((await post("/trainers/" + trainer._id + "/request", {}, ash.cookie)).status, 200);
-    assert.equal(await PersonalTraining.countDocuments(), 1);
-    assert.equal((await get("/admin/trainers/" + trainer._id + "/members", owner.cookie)).data.total, 1);
+    const schedule = await put("/admin/trainers/" + trainer._id + "/schedule",
+      { workingDays: [1, 2, 3, 4, 5, 6], slots: [{ start: "07:00", active: true }] }, owner.cookie);
+    assert.equal(schedule.status, 200);
+    assert.equal((await post("/trainers/" + trainer._id + "/request", { slotId: schedule.data.slots[0]._id }, ash.cookie)).status, 409);
     assert.equal((await put("/admin/trainers/" + trainer._id, { ...trainerFields, active: false }, owner.cookie)).status, 200);
     assert.equal((await get("/trainers")).data.total, 0);
   });
@@ -404,6 +404,33 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.match(await csv.text(), /"'=Finance Fixture"/);
   });
 
+  await t.test("training reservations prevent double booking and cash activates training only", async () => {
+    await put("/admin/trainers/" + trainer._id, trainerFields, owner.cookie);
+    const { data: listing } = await get("/trainers");
+    const slotId = listing.items.find((row) => row._id === trainer._id).slots[0]._id;
+    const members = await Promise.all(["finance@example.test", secondUser.email].map((identifier) =>
+      post("/user/login", { identifier, password: regularUser.password })));
+    const requests = await Promise.all(members.map(({ cookie }) => post("/trainers/" + trainer._id + "/request", { slotId }, cookie)));
+    assert.deepEqual(requests.map((row) => row.status), [201, 201]);
+    const decisions = await Promise.all(requests.map(({ data }) =>
+      post("/admin/trainers/requests/" + data.request._id + "/approve", {}, owner.cookie)));
+    assert.deepEqual(decisions.map((row) => row.status).sort(), [200, 409]);
+    const winner = decisions.findIndex((row) => row.status === 200);
+    const { cookie, data: { user } } = members[winner];
+    const gymPeriods = await Membership.countDocuments({ userId: user._id });
+    const booking = decisions[winner].data;
+    const cash = await post("/payment/cash", { trainingId: booking._id, amountPaise: 1, acceptTerms: true }, cookie);
+    assert.equal(cash.status, 201);
+    assert.equal(cash.data.amountPaise, trainerFields.pricePaise);
+    const paid = await post("/admin/trainers/payments/" + cash.data._id + "/approve", { receivedInFull: true }, owner.cookie);
+    assert.equal(paid.status, 200);
+    assert.equal(new Date(paid.data.training.expiresAt) - new Date(paid.data.training.startsAt), 30 * 86400000);
+    assert.equal(await Membership.countDocuments({ userId: user._id }), gymPeriods);
+    assert.equal(await PersonalTraining.countDocuments({ trainerId: trainer._id, status: "purchased" }), 1);
+    const invoice = await fetch(host + "/api/user/finance/receipts/" + cash.data._id, { headers: { Cookie: cookie } });
+    assert.equal(invoice.headers.get("content-type"), "application/pdf");
+  });
+
   await t.test("password reset, private profile and photo validation", async (sub) => {
     const { createHash } = require("node:crypto");
     const { User } = require("../models");
@@ -416,7 +443,7 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     const message = await post("/user/forgot-password", { email: "missing@example.test" });
     assert.deepEqual((await post("/user/forgot-password", { email: member.email })).data, message.data);
     await User.updateOne({ _id: member._id }, { resetDigest, resetExpiresAt: new Date(Date.now() - 1000) });
-    const reset = () => post("/user/reset-password", { token, password: "replacement-pass" });
+    const reset = () => post("/user/reset-password", { token, password: "replacement-pass", confirmPassword: "replacement-pass" });
     assert.equal((await reset()).status, 400);
     await User.updateOne({ _id: member._id }, { resetExpiresAt: new Date(Date.now() + 60_000) });
     assert.equal((await reset()).status, 200);

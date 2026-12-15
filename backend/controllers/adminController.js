@@ -1,5 +1,6 @@
 const { User, Attendance, Membership, Payment, PersonalTraining } = require("../models");
 const users = require("./userController");
+const training = require("../services/trainingService");
 const { dayAt, activeAt, membershipStatus, renewalWindowMs } = require("../utils/dates");
 const { timezone } = require("../utils/config");
 const validate = require("../utils/validation");
@@ -67,7 +68,8 @@ exports.member = async (req, res) => {
     paymentHistory({ page: req.query.paymentPage }, { userId: user._id }),
     validate.paginated(PersonalTraining, { userId: user._id }, { page: req.query.trainingPage }, { createdAt: -1, _id: -1 }, { path: "trainerId", select: "name specialization imageUrl active" }),
   ]);
-  res.json({ ...overview, attendance, paymentHistory: payments, trainingHistory: trainings });
+  res.json({ ...overview, attendance, paymentHistory: payments,
+    trainingHistory: { ...trainings, items: trainings.items.map((row) => training.view(row)) } });
 };
 
 exports.editMember = async (req, res) => {

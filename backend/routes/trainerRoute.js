@@ -4,5 +4,8 @@ const auth = require("../middleware/auth");
 const member = require("../middleware/isMember");
 const rate = require("../middleware/rateLimit");
 router.get("/", ctrl.list);
+router.get("/mine", auth, member, ctrl.mine);
+router.get("/:id/slots", auth, member, rate("training-slots", 45, 900), ctrl.slots);
 router.post("/:id/request", auth, member, rate("training", 20, 900), ctrl.requestTraining);
+router.delete("/requests/:id", auth, member, ctrl.cancel);
 module.exports = router;

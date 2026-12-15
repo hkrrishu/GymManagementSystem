@@ -1,5 +1,5 @@
 const receipt = require("../services/paymentReceipt");
-const { FinanceEntry, Payment, Membership, User } = require("../models");
+const { FinanceEntry, Payment, Membership, PersonalTraining, User } = require("../models");
 const { paymentRows, rowDetails, latest, statuses } = require("../services/financeService");
 const { dayAt, dateKey, dayMs } = require("../utils/dates");
 const { timezone } = require("../utils/config");
@@ -45,11 +45,11 @@ exports.exportCsv = async (req, res, next) => {
   res.attachment("gympulse-payments-" + from + "-to-" + to + ".csv").type("text/csv");
   const cursor = Payment.aggregate([...pipeline, { $sort: latest }, ...rowDetails]).cursor();
   try {
-    res.write("Reference,Member,Member ID,Plan,Method,Amount INR,Status,Date UTC,Membership ID\r\n");
+    res.write("Reference,Member,Member ID,Service,Plan or trainer,Method,Amount INR,Status,Date UTC,Membership ID,Training ID\r\n");
     for await (const row of cursor) {
       if (res.destroyed) break;
-      res.write([row.reference, row.memberName, row.userId, row.planName, row.method, (row.amountPaise / 100).toFixed(2),
-        row.status, row.date.toISOString(), row.membershipId].map(csv).join(",") + "\r\n");
+      res.write([row.reference, row.memberName, row.userId, row.trainingId ? "Personal training" : "Membership", row.planName, row.method,
+        (row.amountPaise / 100).toFixed(2), row.status, row.date.toISOString(), row.membershipId, row.trainingSubscriptionId].map(csv).join(",") + "\r\n");
     }
     res.end();
   } catch (error) { next(error); }
@@ -66,12 +66,13 @@ exports.receipt = async (req, res) => {
       reference: payment.transactionId || payment.orderId };
   }
   if (!entry || (req.user.role !== "admin" && !req.user._id.equals(entry.userId))) fail(404, "Receipt not found");
-  const [membership, member] = await Promise.all([Membership.findOne({ paymentId: entry.paymentId }), User.findById(entry.userId)]);
-  if (!membership) fail(404, "Receipt not found");
+  const service = entry.trainingId ? PersonalTraining : Membership;
+  const [subscription, member] = await Promise.all([service.findOne({ paymentId: entry.paymentId }), User.findById(entry.userId)]);
+  if (!subscription) fail(404, "Receipt not found");
   const reference = entry.reference || entry._id;
   const memberName = entry.memberName || member?.name || "Member";
   res.attachment(receipt.filename(reference, memberName, entry.date)).type("application/pdf");
-  receipt.render(res, entry, membership, memberName, reference);
+  receipt.render(res, entry, subscription, memberName, reference);
 };
 
 exports.transactions = transactions;

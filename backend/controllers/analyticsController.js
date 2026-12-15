@@ -147,7 +147,7 @@ async function report(type, query) {
   if (type === "payments") {
     model = Payment;
     pipeline = [...transactions({ ...query, from, to }).pipeline, ...rowDetails];
-    headers = ["reference", "memberName", "userId", "planName", "method", "status", "amountPaise", "date", "membershipId"];
+    headers = ["reference", "memberName", "userId", "planName", "method", "status", "amountPaise", "date", "membershipId", "trainingId"];
   } else {
     const definition = definitions[type];
     if (!definition || !Array.isArray(definition)) fail(400, "Unknown report type");

@@ -9,6 +9,7 @@ Gym.pages.admin = async function ownerSection(context) {
   if (view === "operations") return Gym.ownerOperations(context);
   if (view === "analytics") return Gym.analyticsSection(context);
   if (view === "payments") return Gym.financeSection(context);
+  if (view === "trainers") return Gym.ownerTrainers(context);
   const base = "/admin/";
   state.page ??= 1;
   const memberTabs = [["all", "All members"], ["active", "Active"], ["expired", "Expired"], ["pending-cash", "Pending cash"]];
@@ -26,7 +27,6 @@ Gym.pages.admin = async function ownerSection(context) {
   const views = {
     members: { title: "Members", action: "Add member" },
     plans: { title: "Membership plans", copy: "Manage the plans members can purchase.", action: "Create plan" },
-    trainers: { title: "Trainers", copy: "Manage trainer profiles and review coaching interest.", action: "Add trainer" },
     attendance: { title: "Attendance", copy: "Review check-ins and manage the gym’s permanent QR code.", action: "Mark attendance" },
   };
 
@@ -104,10 +104,6 @@ Gym.pages.admin = async function ownerSection(context) {
       "<strong>" + esc(row.name) + "</strong>", money(row.pricePaise), row.durationDays + " days", status(row.active ? "active" : "inactive"),
       '<div class="table-actions">' + action("edit", "Edit", row._id) + action("associated", "Members", row._id) + "</div>",
     ]), "No membership plans yet");
-    if (view === "trainers") return table(["Trainer", "Specialization", "Charge", "Status", "Actions"], data.items.map((row) => [
-      "<strong>" + esc(row.name) + "</strong>", esc(row.specialization), money(row.pricePaise), status(row.active ? "active" : "inactive"),
-      '<div class="table-actions">' + action("edit", "Edit", row._id) + action("associated", "Members", row._id) + "</div>",
-    ]), "No trainers yet");
     return table(["Member", "Visit date", "Check-in", "Recorded by", "Actions"], data.items.map((row) => [
       "<strong>" + esc(row.userId?.name || "Member") + "</strong>", dateKey(row.attendanceDate), time(row.checkedInAt, timezone),
       row.source === "admin" ? "Owner" : "Member",
@@ -182,16 +178,13 @@ Gym.pages.admin = async function ownerSection(context) {
       <label class="field"><span>Member</span><select name="userId" required><option value="">Select a member</option>
       ${row?.userId ? '<option value="' + row.userId._id + '" selected>' + esc(row.userId.name) + "</option>" : ""}</select></label>
       ${field("checkedInAt", "Check-in time (" + timezone + ")", localInput(row ? new Date(row.checkedInAt) : new Date()), "datetime-local", { required: "", step: 1 })}`;
-    const price = field("price", view === "plans" ? "Price (₹)" : "Personal training charge (₹)",
-      row ? row.pricePaise / 100 : "", "number", { required: "", min: 1, max: 1000000, step: "0.01" });
-    const details = view === "plans" ? field("description", "Description", row?.description, "textarea", { required: "", maxlength: 500 }) +
+    return field("name", "Plan name", row?.name, "text", { required: "", maxlength: 80 }) +
+      field("description", "Description", row?.description, "textarea", { required: "", maxlength: 500 }) +
       field("benefits", "Benefits (one per line)", row?.benefits?.join("\n"), "textarea", { maxlength: 1931 }) +
-      '<div class="field-row">' + price + field("durationDays", "Duration (days)", row?.durationDays, "number", { required: "", min: 1, max: 3650 }) + "</div>" :
-      field("specialization", "Specialization", row?.specialization, "text", { required: "", maxlength: 120 }) +
-      field("bio", "Bio", row?.bio, "textarea", { required: "", maxlength: 650 }) +
-      '<div class="field-row">' + price + field("imageUrl", "Profile image URL (optional)", row?.imageUrl, "url", { maxlength: 1024 }) + "</div>";
-    return field("name", view === "plans" ? "Plan name" : "Trainer name", row?.name, "text", { required: "", maxlength: 80 }) +
-      details + '<label class="check-field"><input type="checkbox" name="active" ' + (row?.active === false ? "" : "checked") + "> Active and visible to members</label>";
+      '<div class="field-row">' + field("price", "Price (₹)", row ? row.pricePaise / 100 : "", "number",
+        { required: "", min: 1, max: 1000000, step: "0.01" }) +
+      field("durationDays", "Duration (days)", row?.durationDays, "number", { required: "", min: 1, max: 3650 }) + '</div>' +
+      '<label class="check-field"><input type="checkbox" name="active" ' + (row?.active === false ? "" : "checked") + "> Active and visible to members</label>";
   }
 
   function memberSearch(form, row) {
@@ -220,7 +213,7 @@ Gym.pages.admin = async function ownerSection(context) {
   }
 
   function edit(row) {
-    const singular = { members: "member", plans: "plan", trainers: "trainer", attendance: "attendance record" }[view];
+    const singular = { members: "member", plans: "plan", attendance: "attendance record" }[view];
     const modal = dialog(row ? "Edit " + singular : views[view].action,
       `<form class="stack">${formFields(row)}<div class="form-feedback" data-feedback role="alert" hidden></div>
       <div class="form-actions"><button type="button" class="button secondary" data-close>Cancel</button><button type="submit" class="button primary">Save ${icon("check")}</button></div></form>`);
@@ -233,15 +226,13 @@ Gym.pages.admin = async function ownerSection(context) {
       try {
         if (view === "members" && !row) Gym.validatePassword(values.password);
         if (view === "attendance") values.checkedInAt = localToIso(values.checkedInAt);
-        if (view === "plans" || view === "trainers") {
+        if (view === "plans") {
           values.active = form.elements.active.checked;
           if (row?.active && !values.active && !await confirm("Deactivate " + singular + "?", "Members will no longer see this listing. Purchase and member history stays available.", "Deactivate")) return;
           values.pricePaise = Math.round(Number(values.price) * 100);
           delete values.price;
-          if (view === "plans") {
           values.durationDays = Number(values.durationDays);
           values.benefits = values.benefits.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-        }
         }
         await busy(event.submitter, () => api(base + view + (row ? "/" + row._id : ""), { method: row ? "PUT" : "POST", body: values }));
         modal.close();
@@ -339,9 +330,9 @@ Gym.pages.admin = async function ownerSection(context) {
       host.setAttribute("aria-busy", "true");
       try {
         const data = await api(base + view + "/" + row._id + "/members?page=" + page);
-        host.innerHTML = table(["Member", "Email", "Status", view === "plans" ? "Expires" : "Requested"], data.items.map((item) => [
+        host.innerHTML = table(["Member", "Email", "Status", "Expires"], data.items.map((item) => [
           esc(item.userId?.name || "Member"), esc(item.userId?.email || ""), status(item.status),
-          date(view === "plans" ? item.expiresAt : item.createdAt, timezone),
+          date(item.expiresAt, timezone),
         ]), "No associated members yet") + pagination(data, "association-page");
       } catch (error) { host.innerHTML = empty("Unable to load associated members", error.message); }
       finally { host.removeAttribute("aria-busy"); }
@@ -456,4 +447,212 @@ Gym.pages.admin = async function ownerSection(context) {
   if (view === "members") onLive(["finance", "membership"], () => loadList(state.page, true));
   if (view === "attendance") onLive(["attendance"], () => loadList(state.page, true));
   await loadList();
+};
+
+Gym.ownerTrainers = async function ({ $, api, content, state, signal, dialog, confirm, toast, onLive, errorPanel }) {
+  const { esc, icon, money, date, status, empty, field, feedback, busy, table, pagination, trainingDays, trainingTime } = Gym;
+  const base = "/admin/trainers";
+  const tabs = [["all", "All trainers"], ["pending", "Pending requests"], ["cash", "Pending cash payments"], ["active", "Active assignments"]];
+  const weekdays = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [0, "Sun"]];
+  let tab = state.trainerTab || "all";
+  let page = state.trainerPage || 1;
+  let rows = [];
+  let request;
+  let previous;
+  content.innerHTML = `<section class="panel trainer-workspace">
+    <header class="owner-section-head"><h1>Trainer management</h1><button type="button" class="button primary" data-trainer-action="add">${icon("plus")} Add trainer</button></header>
+    <div class="member-tabs" role="group" aria-label="Filter trainers">${tabs.map(([key, label]) =>
+      `<button type="button" class="member-tab" data-trainer-tab="${key}" aria-pressed="${tab === key}">${label}${["pending", "cash"].includes(key) ? ' <span data-count-tab="' + key + '"></span>' : ""}</button>`).join("")}</div>
+    <div class="trainer-list" data-rows aria-live="polite"><div class="skeleton"></div></div></section>`;
+  const list = $("[data-rows]");
+  const button = (key, label, id, primary = false) =>
+    '<button class="button ' + (primary ? "primary" : "secondary") + '" type="button" data-trainer-action="' + key +
+    '" data-id="' + esc(id) + '">' + esc(label) + '</button>';
+
+  function trainerCard(row) {
+    const configured = row.slots.filter((slot) => slot.active || ["booked", "reserved"].includes(slot.status)).length;
+    const booked = row.slots.filter((slot) => ["booked", "reserved"].includes(slot.status)).length;
+    const used = configured ? 100 * Math.max(0, booked) / configured : 0;
+    return `<article class="trainer-card"><div class="trainer-owner-top"><div><h2>${esc(row.name)}</h2><p class="muted">${esc(row.specialization)}</p>
+      ${row.active ? "" : status("inactive")}</div><strong class="accent">${money(row.pricePaise)} <small class="muted">/mo</small></strong></div>
+      <div class="trainer-owner-top"><span class="muted">${row.assignedMembers} assigned ${row.assignedMembers === 1 ? "member" : "members"}</span>
+      <span class="accent">${row.availableSlots} free ${row.availableSlots === 1 ? "slot" : "slots"}</span></div>
+      <div class="progress" role="progressbar" aria-label="Occupied slots" aria-valuenow="${used}"><span style="--progress:${used}%"></span></div>
+      <div class="trainer-actions">${button("slots", "Manage slots", row._id)}${button("members", "Members", row._id)}${button("edit", "Edit", row._id)}</div></article>`;
+  }
+
+  function queueCard(row) {
+    const assigned = tab === "active";
+    const cash = tab === "cash";
+    const name = row.userId?.name || "Member";
+    return `<article class="trainer-card trainer-review"><div class="trainer-owner-top"><div><h2>${esc(name)}</h2>
+      <p class="muted">${assigned ? "Trainer" : "Requested"} ${esc(row.trainerName)}</p></div>${status(row.status)}</div>
+      <dl class="training-facts"><div><dt>Training slot</dt><dd>${trainingTime(row.slotStart, true)}</dd></div><div><dt>Monthly fee</dt><dd>${money(row.pricePaise)}</dd></div>
+      <div><dt>Schedule</dt><dd>${trainingDays(row.workingDays)}</dd></div>
+      <div><dt>${assigned ? "Expires" : "Gym membership"}</dt><dd>${assigned ? date(row.expiresAt, state.timezone) : row.gymActive ? '<span class="accent">Active</span>' : "Inactive"}</dd></div>
+      ${cash ? '<div><dt>Reserved until</dt><dd>' + date(row.reservedUntil, state.timezone) + ' · ' + Gym.time(row.reservedUntil, state.timezone) + '</dd></div>' : ""}</dl>
+      ${assigned ? "" : '<div class="cash-request-actions">' + button(cash ? "decline-cash" : "reject", "Reject", row._id) +
+        button(cash ? "approve-cash" : "approve", cash ? "Approve payment" : "Approve request", row._id, true) + '</div>'}</article>`;
+  }
+
+  async function load(next = page, reset = false) {
+    request?.abort();
+    const controller = new AbortController();
+    request = controller;
+    const current = AbortSignal.any([signal, controller.signal]);
+    page = next;
+    Object.assign(state, { trainerTab: tab, trainerPage: page });
+    if (reset) list.innerHTML = '<div class="skeleton"></div>';
+    try {
+      const data = await api(base + (tab === "all" ? "?page=" : "/queue?status=" + tab + "&page=") + page, { signal: current });
+      if (current.aborted) return;
+      if (page > 1 && !data.items.length) return load(page - 1);
+      const hash = tab + JSON.stringify(data);
+      if (!reset && previous === hash) return;
+      previous = hash;
+      rows = data.items;
+      state.timezone = data.timezone;
+      $("[data-count-tab=pending]").textContent = "(" + data.pendingRequests + ")";
+      $("[data-count-tab=cash]").textContent = "(" + data.pendingCash + ")";
+      const emptyLabel = { all: "No trainers yet.", pending: "No pending training requests.", cash: "No pending cash payments.", active: "No active assignments." };
+      list.innerHTML = (rows.map(tab === "all" ? trainerCard : queueCard).join("") ||
+        '<p class="member-tab-empty">' + emptyLabel[tab] + '</p>') + pagination(data, "trainer-page");
+    } catch (error) {
+      if (!current.aborted) errorPanel(list, error, () => load(page, true));
+    }
+  }
+
+  function edit(row) {
+    const modal = dialog(row ? "Edit trainer" : "Add trainer", `<form class="stack">
+      ${field("name", "Trainer name", row?.name, "text", { required: "", maxlength: 80 })}
+      ${field("specialization", "Specialization", row?.specialization, "text", { required: "", maxlength: 120 })}
+      <div class="field-row">
+      ${field("experienceYears", "Years of experience", row?.experienceYears, "number", { min: 0, max: 80 })}
+      ${field("price", "Monthly price (₹)", row ? row.pricePaise / 100 : "", "number", { min: 1, max: 1000000, step: ".01", required: "" })}</div>
+      ${field("imageUrl", "Profile photo URL", row?.imageUrl, "url", { maxlength: 1024 })}
+      ${field("certifications", "Certifications (one per line)", row?.certifications?.join("\n"), "textarea", { maxlength: 1451 })}
+      ${field("bio", "Biography", row?.bio, "textarea", { maxlength: 650, required: "" })}
+      <label class="check-field"><input name="active" type="checkbox" ${row?.active === false ? "" : "checked"}> Listed and accepting requests</label>
+      <div data-feedback class="form-feedback" role="alert" hidden></div><button class="button primary">Save trainer</button></form>`, "wide");
+    const form = $("form", modal);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      feedback(form);
+      const { price, experienceYears, certifications, ...values } = Object.fromEntries(new FormData(form));
+      const body = { ...values, active: form.elements.active.checked, pricePaise: Math.round(Number(price) * 100),
+        ...(experienceYears !== "" && { experienceYears: Number(experienceYears) }),
+        certifications: certifications.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) };
+      try {
+        await busy(event.submitter, () => api(base + (row ? "/" + row._id : ""), { method: row ? "PUT" : "POST", body }));
+        modal.close();
+        toast("Trainer saved");
+        await load(page, true);
+      } catch (error) { feedback(form, error.message); }
+    });
+  }
+
+  function manageSlots(row) {
+    const modal = dialog("Manage slots · " + row.name, `<form class="stack">
+      <fieldset class="training-weekdays"><legend>Working days</legend>${weekdays.map(([day, label]) =>
+        '<label class="check-field"><input type="checkbox" name="day" value="' + day + '"' +
+        (row.workingDays.includes(day) ? " checked" : "") + '> ' + label + '</label>').join("")}</fieldset>
+      <p class="muted">Each slot repeats on the selected days and lasts one hour. Times use ${esc(state.timezone)}.</p>
+      <div data-slots class="stack"></div><button type="button" class="button secondary" data-add-slot>Add slot</button>
+      <div data-feedback class="form-feedback" role="alert" hidden></div><button class="button primary">Save schedule</button></form>`, "wide");
+    const form = $("form", modal);
+    const slots = $("[data-slots]", form);
+    function addSlot(slot = {}) {
+      const occupied = ["booked", "reserved"].includes(slot.status);
+      const item = document.createElement("div");
+      item.className = "trainer-edit-slot";
+      item.dataset.slotId = slot._id || "";
+      item.innerHTML = field("start", occupied ? "Start time · " + (slot.status === "booked" ? "Booked" : "Reserved") : "Start time", slot.start || "", "time", { required: "", ...(occupied && { readonly: "" }) }) +
+        '<label class="check-field"><input type="checkbox" name="enabled" ' + (slot.active !== false ? "checked" : "") +
+        '> Enabled</label>' + (occupied ? status(slot.status) : '<button type="button" class="button secondary" data-remove-slot>Remove</button>');
+      slots.append(item);
+    }
+    row.slots.forEach(addSlot);
+    form.addEventListener("click", (event) => {
+      if (event.target.closest("[data-add-slot]")) {
+        addSlot();
+        $("input", slots.lastElementChild).focus();
+      }
+      event.target.closest("[data-remove-slot]")?.closest("[data-slot-id]").remove();
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      feedback(form);
+      const body = {
+        workingDays: new FormData(form).getAll("day").map(Number),
+        slots: Gym.all("[data-slot-id]", slots).map((slot) => ({
+          ...(slot.dataset.slotId && { _id: slot.dataset.slotId }),
+          start: $("[name=start]", slot).value, active: $("[name=enabled]", slot).checked,
+        })),
+      };
+      try {
+        await busy(event.submitter, () => api(base + "/" + row._id + "/schedule", { method: "PUT", body }));
+        modal.close();
+        toast("Schedule saved");
+        await load(page, true);
+      } catch (error) { feedback(form, error.message); }
+    });
+  }
+
+  async function members(row) {
+    const modal = dialog(row.name + " · Members", '<div data-members><div class="skeleton"></div></div>', "wide");
+    const host = $("[data-members]", modal);
+    async function listMembers(next) {
+      try {
+        const result = await api(base + "/" + row._id + "/members?page=" + next);
+        host.innerHTML = table(["Member", "Slot", "Status", "Expires"], result.items.map((item) => [
+          esc(item.userId?.name || "Member"), trainingTime(item.slotStart, true), status(item.status), date(item.expiresAt, result.timezone),
+        ]), "No assigned members") + pagination(result, "assigned-page");
+      } catch (error) { if (!signal.aborted) errorPanel(host, error, () => listMembers(next)); }
+    }
+    modal.addEventListener("click", (event) => {
+      const control = event.target.closest("[data-action=assigned-page]");
+      if (control) listMembers(Number(control.dataset.number));
+    });
+    await listMembers(1);
+  }
+
+  async function review(row, operation, control) {
+    const cash = operation.endsWith("cash");
+    const approve = operation.startsWith("approve");
+    if (cash && approve && !await confirm("Confirm cash payment?",
+      "Confirm you received the full " + money(row.pricePaise) + " for " + row.trainerName + ".", "Confirm payment")) return;
+    if (!approve && !await confirm("Reject " + (cash ? "cash payment?" : "training request?"), "The member will see the updated status.", "Reject")) return;
+    const path = cash ? "/payments/" + row.openPaymentId : "/requests/" + row._id;
+    try {
+      await busy(control, () => api(base + path + (approve ? "/approve" : "/reject"), {
+        method: "POST", body: cash && approve ? { receivedInFull: true } : {},
+      }));
+      toast(cash ? (approve ? "Training payment confirmed" : "Cash payment rejected") : (approve ? "Training request approved" : "Training request rejected"));
+    } finally { await load(page, true); }
+  }
+
+  content.addEventListener("click", async (event) => {
+    const control = event.target.closest("button");
+    if (!control) return;
+    const { trainerTab, trainerAction, action, id, number } = control.dataset;
+    try {
+      if (trainerTab && trainerTab !== tab) {
+        tab = trainerTab;
+        for (const item of Gym.all("[data-trainer-tab]", content)) item.setAttribute("aria-pressed", String(item === control));
+        await load(1, true);
+      }
+      if (action === "trainer-page") await load(Number(number), true);
+      if (trainerAction === "add") return edit();
+      const row = rows.find((item) => item._id === id);
+      if (!row) return;
+      if (trainerAction === "edit") edit(row);
+      if (trainerAction === "slots") manageSlots(row);
+      if (trainerAction === "members") await members(row);
+      if (["approve", "reject", "approve-cash", "decline-cash"].includes(trainerAction)) await review(row, trainerAction, control);
+    } catch (error) { toast(error.message, "error"); }
+  });
+  onLive(["training", "membership", "finance"], () => load());
+  const timer = setInterval(() => load(), 60000);
+  signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+  await load();
 };

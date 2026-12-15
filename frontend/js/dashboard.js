@@ -10,7 +10,7 @@ Gym.pages.dashboard = async function memberSection(context) {
     return `<section class="panel"><div class="panel-head"><h2>Personal training</h2><a class="text-link" href="/trainers.html">Browse trainers ${icon("arrow-up-right")}</a></div>
       ${rows.length ? '<ul class="activity-list">' + rows.map((row) => `<li><span class="avatar">${icon("dumbbell")}</span><div><strong>${esc(row.trainerName)}</strong>
       <small>${esc(row.trainerId?.specialization || "Personal training")}</small></div>${status(row.status)}</li>`).join("") + "</ul>"
-        : empty("No trainer selected", "Explore trainers and register your interest in coaching.", "dumbbell")}</section>`;
+        : empty("No trainer selected", "Explore trainers and request a training slot.", "dumbbell")}</section>`;
   }
 
   async function history(container, endpoint, render) {

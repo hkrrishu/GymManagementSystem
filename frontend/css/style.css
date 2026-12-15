@@ -252,7 +252,7 @@ ul,ol{margin:0;padding:0;list-style:none}
 .chart-empty{height:170px}
 .status{padding:4px 8px;border-radius:20px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:.73rem;font-weight:700;background:var(--raised);color:var(--muted)}
 .status:is(.active,.paid,.purchased){background:var(--accent-bg);color:var(--accent)}
-.status:is(.expiring,.pending,.pending-cash,.requested,.upcoming){background:var(--warning-bg);color:var(--warning)}
+.status:is(.expiring,.pending,.pending-cash,.requested,.upcoming,.cash-pending,.processing,.reserved){background:var(--warning-bg);color:var(--warning)}
 .status:is(.expired,.failed,.inactive,.rejected){background:var(--error-bg);color:var(--error)}
 .empty{grid-column:1/-1;display:grid;justify-items:center;align-content:center;text-align:center;gap:7px;color:var(--muted);min-height:125px;padding:20px;border:1px dashed var(--line);border-radius:12px}
 .empty>.icon{font-size:22px;color:var(--accent)}
@@ -601,3 +601,75 @@ input::placeholder,textarea::placeholder{color:var(--dim)}
 .support-message p { white-space: pre-wrap; }
 .tour-form { max-width: 44rem; margin: 0 auto; }
 .gym-report-print .report-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+
+.trainer-workspace{--trainer-line:#293830;--trainer-card:#141c17;max-width:1120px;margin-inline:auto;padding:clamp(14px,2.3vw,24px);border-color:var(--trainer-line)}
+.trainer-page-head{margin-bottom:17px}
+.trainer-page-head h1{font:730 clamp(1.4rem,2.5vw,1.9rem)/1.2 var(--heading);letter-spacing:-.04em}
+.trainer-page-head p{margin:12px 0 0;font-size:1rem}
+.trainer-list{display:grid;gap:clamp(11px,1.6vw,16px);min-width:0}
+.trainer-list:empty{display:none}
+.trainer-list:not(:empty)+.trainer-list,.trainer-workspace .member-tabs+.trainer-list{margin-top:15px}
+.trainer-workspace .member-tab{background:var(--trainer-card);border-color:var(--trainer-line)}
+.trainer-workspace .member-tab[aria-pressed=true]{background:var(--accent-bg);border-color:var(--accent-border)}
+.trainer-workspace .member-tab:is([data-trainer-tab=pending],[data-trainer-tab=cash])[aria-pressed=true]{background:var(--warning-bg);border-color:#504332;color:var(--warning)}
+.trainer-card{min-width:0;padding:clamp(14px,1.9vw,21px);background:var(--trainer-card);border:1px solid var(--trainer-line);border-radius:var(--radius)}
+.trainer-card h2,.trainer-card h3{font-size:clamp(1.05rem,1.7vw,1.34rem);overflow-wrap:anywhere}
+.trainer-identity{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
+.trainer-identity p,.trainer-owner-top p{margin:3px 0 0;overflow-wrap:anywhere}
+.trainer-avatar{width:clamp(51px,7vw,82px);height:clamp(51px,7vw,82px);border:0;border-radius:15px;background:#20382b;font-size:1.2rem}
+.trainer-details{margin-top:7px;color:var(--muted);font-size:.84rem}
+.trainer-details summary,.trainer-workspace details>summary{cursor:pointer}
+.trainer-details p{margin:6px 0 0;overflow-wrap:anywhere}
+.trainer-card-footer,.trainer-owner-top{display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap}
+.trainer-card-footer{border-top:1px solid var(--trainer-line);margin-top:clamp(12px,1.7vw,20px);padding-top:clamp(10px,1.6vw,17px)}
+.trainer-card-footer p{margin:2px 0 0}
+.trainer-card-footer strong,.trainer-owner-top>strong,.training-summary>strong,.booking-price strong{font-size:clamp(1.2rem,2.2vw,1.75rem);line-height:1.12}
+.trainer-owner-top>strong small{font-size:.7em}
+.trainer-owner-top+.trainer-owner-top{margin-top:12px}
+.trainer-card>.progress{height:8px;margin-top:12px;background:#283a30}
+.trainer-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:13px}
+.trainer-actions .button,.trainer-review .secondary{white-space:normal;padding-inline:6px;background:transparent;border-color:#39483e}
+.trainer-review{background:var(--surface)}
+.trainer-review .secondary{color:#ff7979;border-color:#593e3d}
+.trainer-review .secondary:hover{background:var(--error-bg)}
+.training-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 0}
+.training-facts dt,.booking-total dt,.training-method small{color:var(--muted)}
+.training-facts dd,.booking-total dd{margin:3px 0 0}
+.trainer-assignment{background:#132017;border-color:#294637}
+.trainer-assignment .training-facts{border-top:1px solid #294637;padding-top:13px}
+.trainer-edit-slot{display:grid;grid-template-columns:minmax(110px,1fr) auto auto;align-items:end;gap:9px}
+.trainer-edit-slot .check-field{align-self:center}
+.training-weekdays{padding:0;border:0;display:flex;flex-wrap:wrap;gap:10px}
+.training-weekdays legend,.training-payment-methods legend{padding:0;margin-bottom:9px;font-weight:700}
+.booking-identity .trainer-avatar{width:clamp(56px,9vw,95px);height:clamp(68px,11vw,120px)}
+.booking-price{margin:9px 0 0;color:var(--muted)}
+.booking-price strong,.training-payment h2>.icon{color:var(--accent)}
+.booking-form{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.booking-form>p,.training-payment>p{margin:0}
+.training-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.training-slots button{min-height:62px;display:grid;place-content:center;gap:2px;border:1px solid #293830;border-radius:10px;background:#141e18;color:var(--text)}
+.training-slots small{color:var(--accent)}
+.training-slots button[aria-pressed=true]{background:#173829;border-color:var(--accent);color:var(--accent)}
+.training-slots button:disabled{color:var(--dim);background:var(--surface);cursor:default}
+.training-slots button:disabled small{color:inherit}
+.training-summary{background:#172119;border-radius:13px;padding:clamp(12px,1.8vw,18px)}
+.training-summary p{margin:6px 0}
+.training-summary h3,.training-payment h2{margin:0}
+.booking-total{margin:0;display:grid;gap:8px}
+.booking-total>div{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.booking-total>div:last-child{border-top:1px solid #2f4035;padding-top:9px;font-weight:700}
+.training-payment{display:grid;gap:13px;background:var(--surface)}
+.training-payment-methods{border:0;padding:0;display:grid;gap:9px}
+.training-method{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px;border:1px solid #293830;border-radius:12px;background:#141e18;cursor:pointer}
+.training-method:has(input:checked){border-color:var(--accent);background:#14291d}
+.training-method:has(input:disabled){opacity:.6;cursor:default}
+.training-method .icon{color:var(--accent)}
+.training-method input{accent-color:var(--accent)}
+.training-method small{display:block}
+.training-pay{min-height:52px;width:100%;white-space:normal}
+.training-pay:disabled{background:#263a2f;color:var(--muted);box-shadow:none;cursor:default}
+@media(max-width:530px){
+ .training-slots{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .trainer-edit-slot{grid-template-columns:minmax(0,1fr) auto}
+ .trainer-actions .button,.trainer-card-footer .button{font-size:.8rem}
+}

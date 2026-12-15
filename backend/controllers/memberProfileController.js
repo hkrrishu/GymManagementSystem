@@ -23,6 +23,7 @@ exports.forgot = async (req, res) => {
 exports.reset = async (req, res) => {
   const { token } = req.body;
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) fail(400, "Reset link is invalid or expired");
+  if (req.body.password !== req.body.confirmPassword) fail(400, "Passwords do not match");
   const filter = { resetDigest: digest(token), resetExpiresAt: { $gt: new Date() }, active: true };
   const nextPassword = password(req.body.password);
   if (!await User.exists(filter)) fail(400, "Reset link is invalid or expired");
