@@ -119,41 +119,53 @@ Gym.pages.dashboard = async function memberSection(context) {
   }
 
   const shortcuts = [
-    ["My memberships", "ticket", "/membership.html#my-memberships"],
-    ["Explore trainers", "dumbbell", "/trainers.html"],
-    ["Payment history", "wallet", "/profile.html#payment-history"],
-    ["Get support", "circle-help", "/support.html"],
+    ["Memberships", "ticket", "/membership.html#my-memberships"],
+    ["Payments", "wallet", "/profile.html#payment-history"],
+    ["Support", "circle-help", "/support.html"],
   ];
-  main.innerHTML = `<section class="panel member-dashboard">
-    <header class="member-dashboard-head"><div><h1>Welcome, ${esc(data.user.name.trim().split(/\s+/)[0])} <span aria-hidden="true">👋</span></h1>
-      <p>Ready for your next workout?</p></div>
+  const dateHeading = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "UTC" });
+  const fullDate = (key) => dateHeading.format(new Date(key + "T00:00:00Z"));
+  main.innerHTML = `<div class="member-dashboard">
+    <header class="member-dashboard-head"><div><h1>Welcome back, ${esc(data.user.name.trim().split(/\s+/)[0])}</h1>
+      <p><time datetime="${data.today}" data-dashboard-date>${fullDate(data.today)}</time></p></div>
       <button type="button" class="icon-button" id="member-notices" aria-label="Notifications">${icon("bell")}
       <span id="notice-count" aria-live="polite" hidden></span></button></header>
-    <section class="panel member-membership" id="membership-period"></section>
-    <div id="member-check-in"></div>
+    <div class="member-dashboard-pair">
+      <section class="panel member-membership" id="membership-period"></section>
+      <section class="panel member-workout"><h2>Today’s workout</h2><div data-workout aria-live="polite"><div class="skeleton"></div></div></section>
+    </div>
     <div class="member-dashboard-metrics">
       <article class="panel metric">${icon("calendar-check")}<strong data-monthly-visits data-count="${data.monthAttendance}">${data.monthAttendance}</strong><span>Monthly visits</span></article>
       <article class="panel metric">${icon("flame")}<strong data-current-streak>—</strong><span>Current streak</span></article>
       <article class="panel metric">${icon("trophy")}<strong data-best-streak>—</strong><span>Best streak</span></article>
     </div>
-    <section class="panel member-goal"><div class="panel-head"><h2>Monthly goal</h2><span data-goal-count class="muted">—</span></div>
-      <div class="progress" role="progressbar" aria-label="Monthly attendance goal" data-goal-progress><span></span></div>
-      <div class="member-goal-footer"><p class="muted" data-goal-message></p><button type="button" class="text-link" data-attendance-details>Goals &amp; achievements</button></div></section>
-    <div class="columns member-dashboard-lower">
+    <div class="member-dashboard-pair member-dashboard-lower">
       <section class="panel" id="member-calendar" aria-label="Attendance calendar"><div class="skeleton"></div></section>
-      <section class="panel"><h2>Quick shortcuts</h2><div class="member-shortcuts">${shortcuts.map(([title, glyph, href]) =>
-        `<a href="${href}">${icon(glyph)}<span>${title}</span>${icon("chevron-right")}</a>`).join("")}</div></section>
+      <div class="member-dashboard-side">
+        <section class="panel member-goal"><div class="panel-head"><h2>Monthly goal</h2>
+          <button type="button" class="text-link" data-attendance-details>Goals &amp; achievements</button></div>
+          <div class="member-goal-ring" role="progressbar" aria-label="Monthly attendance goal" data-goal-progress>
+            <div class="member-goal-center"><strong data-goal-percent>—</strong><small class="muted" data-goal-count></small></div>
+          </div><p class="muted" data-goal-message></p></section>
+        <section class="panel member-training"><h2>Personal training</h2><div data-training-summary><div class="skeleton"></div></div></section>
+      </div>
     </div>
-    <details class="panel member-gym-updates"><summary>Gym updates</summary><div id="gym-updates" class="mt-3"></div></details>
-  </section>`;
+    <nav class="member-shortcuts" aria-label="Dashboard shortcuts">${shortcuts.map(([title, glyph, href]) =>
+      `<a href="${href}">${icon(glyph)}<span>${title}</span></a>`).join("")}</nav>
+    <details class="member-gym-updates"><summary>Gym updates</summary><div id="gym-updates" class="mt-3"></div></details>
+  </div>`;
 
   const membershipHost = $("#membership-period");
-  const checkInHost = $("#member-check-in");
+  const workoutHost = $("[data-workout]");
+  const trainingHost = $("[data-training-summary]");
   const dayMs = 86400000;
   let current = data;
   let clockStart = performance.now();
   let previousMarkup;
-  let previousEligibility;
+  let workout;
+  let checkingIn = false;
+  let trainingAccount;
+
   function drawMembership() {
     const now = Date.parse(current.serverNow) + performance.now() - clockStart;
     const upcoming = current.upcoming;
@@ -169,37 +181,134 @@ Gym.pages.dashboard = async function memberSection(context) {
     const remaining = active ? Math.ceil((expiry - now) / dayMs) : 0;
     const percent = active ? Math.min(100, Math.round(100 * (expiry - now) / (expiry - startsAt))) : 0;
     const planName = pendingOnly ? pending.planName : plan?.planName || "No membership yet";
-    const markup = `<div class="panel-head"><span>YOUR MEMBERSHIP</span>${status(label)}</div><h2>${esc(planName)}</h2>
-      ${plan && !pendingOnly ? `<p class="member-days"><strong>${remaining}</strong> ${remaining === 1 ? "day" : "days"} remaining</p>
+    const markup = `<div class="panel-head"><h2>Membership</h2>${status(label)}</div><h3>${esc(planName)}</h3>
+      ${plan && !pendingOnly ? `<p class="member-days"><strong>${remaining}</strong> ${remaining === 1 ? "day" : "days"} left</p>
         <div class="progress" role="progressbar" aria-label="Membership time remaining" aria-valuenow="${percent}"><span style="--progress:${percent}%"></span></div>
-        <div class="member-membership-footer"><span>${active ? "Valid until" : revoked ? "Original expiry" : "Expired on"} ${date(plan.expiresAt, timezone)}</span>
-        <a class="text-link" href="/membership.html#my-plan">View plan</a></div>` :
-        `<div class="member-membership-footer"><span>${pendingOnly ? "Your plan starts after payment approval." : "Choose a plan to start checking in."}</span>
-        <a class="text-link" href="${pendingOnly ? "/membership.html#pending-cash" : "/membership.html#catalogue"}">${pendingOnly ? "View request" : "Browse plans"}</a></div>`}
+        <div class="member-membership-footer"><span>${active ? "Expires" : revoked ? "Original expiry" : "Expired on"} ${date(plan.expiresAt, timezone)}</span>
+        <a class="text-link" href="/membership.html#my-plan">View membership ${icon("arrow-right")}</a></div>` :
+        `<div class="member-membership-footer"><p>${pendingOnly ? "Your plan starts after payment approval." : "Choose a plan to start checking in."}</p>
+        <a class="text-link" href="${pendingOnly ? "/membership.html#pending-cash" : "/membership.html#catalogue"}">${pendingOnly ? "View request" : "View membership"} ${icon("arrow-right")}</a></div>`}
       ${pending && active ? '<p class="member-pending-summary">Cash renewal awaiting approval <a href="/membership.html#pending-cash" class="text-link">View request</a></p>' : ""}`;
     if (previousMarkup !== markup) {
       membershipHost.innerHTML = markup;
       previousMarkup = markup;
     }
-    if (previousEligibility !== active) {
-      const text = icon("scan-line") + " Check in to gym";
-      checkInHost.innerHTML = active ? '<a class="button primary member-check-in" href="/attendance.html">' + text + '</a>' :
-        '<button type="button" class="button secondary member-check-in" disabled aria-describedby="membership-period">' + text + '</button>';
-      previousEligibility = active;
+    return active;
+  }
+
+  function drawWorkout(eligible = workout?.eligible) {
+    if (!workout) return;
+    const { record } = workout;
+    const allowed = workout.eligible && eligible;
+    const summary = record
+      ? `<div class="workout-status">${icon("check-circle")}<h3 tabindex="-1">Checked in</h3></div>
+        <p>Attendance recorded at ${Gym.time(record.checkedInAt, workout.timezone)}.</p>
+        <a class="button secondary" href="#member-calendar">View attendance</a>`
+      : allowed
+        ? `<div class="workout-status">${icon("scan-line")}<h3>Ready to check in</h3></div>
+          <p>Record your visit at the gym.</p><button type="button" class="button primary" data-dashboard-check-in>Check in to gym</button>`
+        : `<div class="workout-status">${icon("clock")}<h3>Check-in unavailable</h3></div>
+          <p>An active membership is required.</p><a class="text-link" href="/membership.html">View memberships</a>`;
+    workoutHost.innerHTML = summary + '<p class="muted workout-error" data-workout-error role="alert" hidden></p>';
+  }
+
+  async function refreshWorkout() {
+    try {
+      const result = await api("/attendance/eligibility");
+      if (signal.aborted || checkingIn) return;
+      workout = result;
+      const stamp = $("[data-dashboard-date]");
+      stamp.dateTime = workout.today;
+      stamp.textContent = fullDate(workout.today);
+      drawWorkout(drawMembership());
+    } catch (error) {
+      if (!signal.aborted && !workout) {
+        workoutHost.innerHTML = '<p class="muted">' + esc(error.message) + '</p><button type="button" class="button secondary" data-retry-workout>Retry</button>';
+      }
     }
   }
 
-  drawMembership();
-  const timer = setInterval(drawMembership, 1000);
+  workoutHost.addEventListener("click", async (event) => {
+    if (event.target.closest("[data-retry-workout]")) return refreshWorkout();
+    const button = event.target.closest("[data-dashboard-check-in]");
+    if (!button || checkingIn) return;
+    checkingIn = true;
+    try {
+      const result = await busy(button, () => api("/attendance/check-in", { method: "POST" }));
+      if (signal.aborted) return;
+      workout = { ...workout, record: result.record };
+      drawWorkout();
+      $("h3", workoutHost)?.focus({ preventScroll: true });
+      if (!result.alreadyMarked) toast("Attendance recorded");
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error.status === 403) {
+        checkingIn = false;
+        await refreshWorkout();
+      }
+      const message = $("[data-workout-error]", workoutHost);
+      if (message) {
+        message.textContent = error.message;
+        message.hidden = false;
+      }
+    } finally { checkingIn = false; }
+  });
+
+  function drawTraining() {
+    if (!trainingAccount) return;
+    const { items, timezone: trainingTimezone } = trainingAccount;
+    const assignment = items.find((row) => row.status === "active") || items.find((row) => row.status === "upcoming");
+    const pending = items.find((row) => ["pending", "approved", "cash-pending", "processing"].includes(row.status));
+    const display = assignment || pending;
+    if (!display) {
+      trainingHost.innerHTML = '<p class="muted">No active personal trainer</p><a class="text-link" href="/trainers.html">Explore trainers ' + icon("arrow-right") + '</a>';
+      return;
+    }
+    const link = pending?.status === "approved" ? "Complete payment" : pending ? "View training request" : "View training";
+    const days = assignment?.status === "active" ? Math.max(0, Math.ceil((Date.parse(assignment.expiresAt) - Date.parse(trainingAccount.serverNow)) / dayMs)) : 0;
+    trainingHost.innerHTML = `<div class="member-training-name"><strong>${esc(display.trainerName)}</strong>${status(display.status)}</div>
+      <p class="muted">${Gym.trainingDays(display.workingDays)} · ${Gym.trainingTime(display.slotStart, true)}</p>
+      ${assignment ? '<p class="muted">' + (assignment.status === "upcoming" ? "Starts " + date(assignment.startsAt, trainingTimezone) :
+        days + (days === 1 ? " day left" : " days left")) + '</p>' : ""}
+      ${assignment && pending ? '<p class="muted">Renewal · ' + status(pending.status) + '</p>' : ""}
+      <a class="text-link" href="/trainers.html#my-training">${link} ${icon("arrow-right")}</a>`;
+  }
+
+  async function refreshTraining() {
+    try {
+      const result = await api("/trainers/mine");
+      if (signal.aborted) return;
+      trainingAccount = result;
+      drawTraining();
+    } catch (error) {
+      if (!signal.aborted && !trainingAccount) {
+        trainingHost.innerHTML = '<p class="muted">' + esc(error.message) + '</p><a class="text-link" href="/trainers.html">View trainers</a>';
+      }
+    }
+  }
+
+  let eligible = drawMembership();
+  const timer = setInterval(() => {
+    const active = drawMembership();
+    if (active !== eligible) {
+      eligible = active;
+      if (!active && !checkingIn) drawWorkout(false);
+      else refreshWorkout();
+    }
+  }, 1000);
   signal.addEventListener("abort", () => clearInterval(timer), { once: true });
   onLive(["membership", "finance", "attendance"], async () => {
     current = await api("/user/dashboard");
     clockStart = performance.now();
-    drawMembership();
+    eligible = drawMembership();
     $("[data-monthly-visits]").textContent = current.monthAttendance;
   });
+  onLive(["attendance", "membership"], refreshWorkout);
+  onLive(["training", "finance", "membership"], refreshTraining);
   animate();
   await Promise.all([
+    refreshWorkout(),
+    refreshTraining(),
     Gym.attendanceProgress(context, data.today),
     Gym.memberUpdates(context, timezone),
     mountAttendanceCalendar($("#member-calendar"), data.today, { api, state, onLive, compact: true }),

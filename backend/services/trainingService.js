@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
-const { Trainer, PersonalTraining, Membership, Payment, User } = require("../models");
-const { dayMs, renewalWindowMs, activeAt } = require("../utils/dates");
+const { Trainer, PersonalTraining, Membership, Payment, User, GymOperation } = require("../models");
+const { dayAt, dayMs, renewalWindowMs, activeAt } = require("../utils/dates");
 const { fail } = require("../utils/validation");
 const { lockMemberships } = require("./membershipService");
 const notices = require("./notifications");
@@ -17,6 +17,36 @@ const held = (now) => ({ $or: [
     { paymentMethod: "cashfree", openPaymentId: { $ne: null } },
   ] },
 ] });
+
+const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const timeAt = (value) => String(Math.floor(value / 60)).padStart(2, "0") + ":" + String(value % 60).padStart(2, "0");
+
+async function gymSchedule(now, session, includeUpcoming = false) {
+  const today = dayAt(now);
+  const schedule = await GymOperation.findOne({ kind: "schedule", starts: { $lte: today } })
+    .sort({ starts: -1 }).select("starts hours").session(session || null).lean();
+  if (schedule || !includeUpcoming) return schedule;
+  return GymOperation.findOne({ kind: "schedule", starts: { $gt: today } })
+    .sort({ starts: 1 }).select("starts hours").session(session || null).lean();
+}
+
+function slotDays(start, hours) {
+  const minute = minutes(start);
+  return hours.filter((row) => minute >= minutes(row.opens) && minute + 60 <= minutes(row.closes)).map((row) => row.weekday);
+}
+
+function slotStarts(hours) {
+  const starts = new Set();
+  for (const row of hours) {
+    for (let minute = minutes(row.opens); minute + 60 <= minutes(row.closes); minute += 60) starts.add(timeAt(minute));
+  }
+  return starts;
+}
+
+function withinHours(start, days, hours) {
+  const eligible = new Set(slotDays(start, hours));
+  return days.length > 0 && days.every((day) => eligible.has(day));
+}
 
 const events = {
   requested: ["trainingRequested", "Training request received"],
@@ -77,6 +107,8 @@ async function request(userId, trainerId, slotId) {
     await ensureGym(userId, now, session);
     const slot = trainer?.slots.id(slotId);
     if (!trainer?.active || !slot?.active || !trainer.workingDays.length) fail(409, "This training slot is unavailable");
+    const schedule = await gymSchedule(now, session);
+    if (!withinHours(slot.start, trainer.workingDays, schedule?.hours || [])) fail(409, "This training slot is outside the gym’s opening hours");
     if (await PersonalTraining.exists({ userId, $or: [
       { status: "pending" },
       { status: "approved", $or: [
@@ -114,6 +146,8 @@ async function decide(id, approve) {
       const slot = trainer?.slots.id(booking.slotId);
       if (!trainer?.active || !slot?.active || slot.start !== booking.slotStart ||
         trainer.workingDays.join() !== booking.workingDays.join()) fail(409, "The training schedule changed. Reject this request so the member can choose again.");
+      const schedule = await gymSchedule(now, session);
+      if (!withinHours(slot.start, trainer.workingDays, schedule?.hours || [])) fail(409, "This training slot is outside the gym’s opening hours");
       const previous = await renewable(booking.userId, booking.trainerId, booking.slotId, now, session);
       await available(booking.trainerId, booking.slotId, now, session, previous);
       booking.renewalOf = previous?._id;
@@ -166,4 +200,5 @@ async function clearCheckout(payment, session) {
     { $unset: { openPaymentId: 1, paymentOrderId: 1, paymentMethod: 1 } }, { session });
 }
 
-module.exports = { durationDays, terms, held, activeTraining, view, lockTrainer, ensureGym, request, decide, cancel, activate, clearCheckout };
+module.exports = { durationDays, terms, held, activeTraining, view, lockTrainer, ensureGym, request, decide, cancel, activate, clearCheckout,
+  gymSchedule, slotDays, slotStarts, withinHours, minutes };

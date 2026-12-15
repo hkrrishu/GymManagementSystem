@@ -295,49 +295,75 @@ input::placeholder,textarea::placeholder{color:var(--dim)}
 .toast{display:flex;align-items:center;gap:9px;padding:13px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow)}
 .toast .icon{color:var(--accent)}
 .toast.error .icon{color:var(--error)}
-.member-dashboard{--member-line:#293830;display:grid;gap:clamp(13px,2vw,22px);max-width:1120px;margin-inline:auto;padding:clamp(14px,2.4vw,25px);border-color:var(--member-line)}
-.member-dashboard .panel{border-color:var(--member-line)}
-.member-dashboard-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-.member-dashboard-head h1,.member-dashboard .member-membership h2{font:730 clamp(1.4rem,3vw,2.15rem)/1.15 var(--heading);letter-spacing:-.04em;overflow-wrap:anywhere}
-.member-dashboard-head p{margin:7px 0 0;color:var(--muted);font-size:clamp(.92rem,1.5vw,1.1rem)}
-.member-dashboard-head .icon-button{position:relative;flex:none;width:clamp(43px,5vw,58px);min-height:clamp(43px,5vw,58px);background:transparent;border-color:var(--member-line);border-radius:14px}
+.member-dashboard{--member-line:#293830;display:grid;gap:16px;min-width:0}
+.member-dashboard .panel{border-color:var(--member-line);padding:clamp(16px,1.6vw,20px);border-radius:12px}
+.member-dashboard .panel h2{font-size:1.08rem;line-height:1.25;letter-spacing:-.02em}
+.member-dashboard-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.member-dashboard-head h1{font:730 clamp(26px,2.5vw,30px)/1.15 var(--heading);letter-spacing:-.04em}
+.member-dashboard-head p{margin:5px 0 0;color:var(--muted)}
+.member-dashboard-head .icon-button{position:relative;flex:none;width:42px;min-height:42px;background:transparent;border-color:var(--member-line)}
 .member-dashboard-head .icon-button:hover{background:var(--accent-bg);border-color:var(--accent-border)}
 #notice-count{position:absolute;top:-5px;right:-5px;min-width:20px;padding:1px 5px;border-radius:12px;background:var(--accent);color:var(--solid-text);font-size:.69rem;line-height:18px}
-.member-dashboard .member-membership{background:#12231a;border-color:#264638;padding:clamp(16px,2.4vw,24px);border-radius:20px}
-.member-membership .panel-head{margin-bottom:clamp(10px,1.7vw,17px)}
-.member-membership .panel-head>span:first-child{color:var(--accent);font-size:.88rem}
-.member-membership .status{font-size:.82rem}
-.member-days{display:flex;align-items:baseline;gap:9px;margin:12px 0;color:var(--muted);font-size:clamp(.95rem,1.65vw,1.18rem)}
-.member-days strong{font:730 clamp(2.65rem,5.4vw,4.2rem)/1 var(--heading);letter-spacing:-.05em;color:var(--text)}
-.member-membership .progress,.member-goal .progress{height:9px;background:#27382e}
-.member-membership-footer,.member-goal-footer{display:flex;align-items:baseline;justify-content:space-between;gap:7px 15px;flex-wrap:wrap;margin-top:13px;color:var(--muted)}
-.member-membership-footer .text-link,.member-goal-footer .text-link{font-weight:550;background:none;border:0;padding:0;text-align:left}
-.member-check-in{width:100%;min-height:clamp(49px,5.7vw,66px);border-radius:16px;font-size:clamp(1rem,2vw,1.25rem)}
-.member-check-in:disabled{opacity:.55;cursor:default}
-.member-pending-summary{border-top:1px solid var(--member-line);padding-top:10px;margin:12px 0 0;color:var(--warning)}
-.member-pending-summary a{margin-inline-start:5px}
-.member-dashboard-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.member-dashboard-metrics .metric{gap:7px;background:#141c17;padding:clamp(12px,1.65vw,19px)}
-.member-dashboard-metrics .metric strong{font-size:clamp(1.18rem,2.5vw,1.8rem)}
-.member-dashboard-metrics .metric span,.member-goal [data-goal-count]{font-size:.94rem}
-.member-goal-footer p{margin:0}
-.member-goal .progress>span,.member-membership .progress>span{transition:width var(--slow) var(--ease)}
-.member-dashboard-lower{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:start}
-.member-dashboard-lower .calendar-day{min-height:clamp(30px,3.8vw,39px)}
-.member-dashboard-lower .calendar-top .icon-button{width:36px;min-height:36px}
-.member-dashboard-lower .calendar-result{min-height:0;margin-bottom:0}
-.member-shortcuts{display:grid;gap:7px;margin-top:12px}
-.member-shortcuts a{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;min-height:43px;padding:7px 10px;border:1px solid var(--member-line);border-radius:8px;transition:border-color var(--fast),background var(--fast)}
+.member-dashboard-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.member-dashboard .member-membership,.member-workout{min-height:192px}
+.member-dashboard .member-membership{background:#12231a;border-color:#264638}
+.member-membership .panel-head,.member-goal .panel-head{margin-bottom:8px}
+.member-membership h2{color:var(--accent)}
+.member-dashboard .member-membership h3{font-size:1.28rem;line-height:1.2;overflow-wrap:anywhere}
+.member-days{display:flex;align-items:baseline;gap:7px;margin:7px 0;color:var(--muted)}
+.member-days strong{font:730 2rem/1.16 var(--heading);letter-spacing:-.05em;color:var(--text)}
+.member-membership .progress{height:6px;background:#27382e}
+.member-membership .progress>span{transition:width var(--slow) var(--ease)}
+.member-membership-footer{display:grid;justify-items:start;gap:5px;margin-top:8px;color:var(--muted)}
+.member-membership-footer p,.member-pending-summary{margin:0}
+.member-pending-summary{margin-top:7px;color:var(--warning);font-size:.81rem}
+.member-pending-summary a{margin-inline-start:4px}
+.member-workout{background:#141c17}
+.member-workout [data-workout]{margin-top:12px}
+.workout-status{display:flex;gap:9px;align-items:center}
+.workout-status .icon{font-size:1.42rem;color:var(--accent)}
+.member-workout p{margin:5px 0 9px;color:var(--muted)}
+.member-workout .button{min-height:42px}
+.member-workout .secondary{color:var(--accent);background:var(--accent-bg);border-color:var(--accent-border)}
+.member-dashboard-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.member-dashboard-metrics .metric{gap:4px;min-height:100px;background:#141c17}
+.member-dashboard-metrics .metric strong{font-size:1.4rem}
+.member-dashboard-metrics .metric span{font-size:.88rem}
+.member-dashboard-lower{align-items:start}
+.member-dashboard-side{display:grid;gap:16px;min-width:0}
+.member-dashboard #member-calendar{min-width:0}
+.member-dashboard .calendar-grid,.member-dashboard .calendar-month{max-width:405px;margin-inline:auto}
+.member-dashboard .calendar-month{display:grid;grid-template-columns:36px 1fr 36px;align-items:center;text-align:center;margin-block:6px}
+.member-dashboard .calendar-month .icon-button{width:34px;min-height:34px;background:transparent}
+.member-dashboard .calendar-day{min-height:clamp(28px,3vw,38px)}
+.member-dashboard .calendar-day.marked{background:#1b392c;border-color:#315a45}
+.member-dashboard .calendar-day.marked.selected,.member-dashboard .calendar-day.marked.today{background:var(--accent);color:var(--solid-text);outline:0;border-color:var(--accent)}
+.member-dashboard .calendar-day.marked.selected .status-dot,.member-dashboard .calendar-day.marked.today .status-dot{display:none}
+.member-dashboard .calendar-result{min-height:0;margin:8px 0 0;text-align:center;font-size:.82rem}
+.member-goal .panel-head{flex-wrap:wrap}
+.member-goal [data-attendance-details]{background:none;border:0;padding:0;font-size:.79rem;font-weight:550;text-align:left}
+.member-goal-ring{display:grid;place-items:center;width:94px;height:94px;margin:10px auto;border-radius:50%;
+  background:conic-gradient(var(--accent) var(--progress,0%),#293a31 0)}
+.member-goal-center{display:grid;place-content:center;justify-items:center;width:80px;height:80px;border-radius:50%;background:var(--surface);line-height:1.2}
+.member-goal-center strong{font-size:1.45rem}
+.member-goal-center small{font-size:.71rem}
+.member-goal [data-goal-message]{margin:0;text-align:center;font-size:.85rem}
+.member-training [data-training-summary]{margin-top:7px}
+.member-training p{margin:3px 0}
+.member-training-name{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.member-training .text-link{margin-top:4px}
+.member-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.member-shortcuts a{display:flex;align-items:center;gap:8px;min-height:42px;padding:6px 12px;border:1px solid var(--member-line);border-radius:12px;transition:border-color var(--fast),background var(--fast)}
 .member-shortcuts a:hover{background:var(--accent-bg);border-color:var(--accent-border)}
-.member-shortcuts a .icon:first-child{color:var(--accent)}
-.member-shortcuts a .icon:last-child{color:var(--muted)}
+.member-shortcuts a .icon{color:var(--accent)}
 .member-gym-updates summary,[data-member-summary]~details summary,#membership-history summary{cursor:pointer;font-weight:650}
+.member-gym-updates summary{color:var(--muted);font-size:.85rem}
 @media(max-width:650px){
- .member-dashboard-lower{grid-template-columns:minmax(0,1fr)}
+ .member-dashboard-pair{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:460px){
- .member-dashboard-metrics{grid-template-columns:minmax(0,1fr);gap:7px}
- .member-dashboard-metrics .metric{grid-template-columns:auto minmax(0,1fr) auto;align-items:center}
+ .member-dashboard-metrics,.member-shortcuts{grid-template-columns:minmax(0,1fr);gap:8px}
+ .member-dashboard-metrics .metric{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;min-height:58px}
  .member-dashboard-metrics .metric strong{grid-column:3;grid-row:1}
  .member-dashboard-metrics .metric span{grid-column:2;grid-row:1}
 }
@@ -637,10 +663,34 @@ input::placeholder,textarea::placeholder{color:var(--dim)}
 .training-facts dd,.booking-total dd{margin:3px 0 0}
 .trainer-assignment{background:#132017;border-color:#294637}
 .trainer-assignment .training-facts{border-top:1px solid #294637;padding-top:13px}
-.trainer-edit-slot{display:grid;grid-template-columns:minmax(110px,1fr) auto auto;align-items:end;gap:9px}
-.trainer-edit-slot .check-field{align-self:center}
-.training-weekdays{padding:0;border:0;display:flex;flex-wrap:wrap;gap:10px}
-.training-weekdays legend,.training-payment-methods legend{padding:0;margin-bottom:9px;font-weight:700}
+.slot-manager{--slot-border:#2b3a32;display:grid;gap:12px}
+.slot-manager-intro{margin:0}
+.slot-working-days h3,.slot-options h3{font-size:1rem}
+.slot-working-days p,.slot-options p{margin:8px 0}
+.slot-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:10px}
+.slot-days button,.slot-choice{min-width:0;border:1px solid var(--slot-border);border-radius:8px;background:#191f1c;color:var(--muted)}
+.slot-days button{min-height:34px;padding:4px 6px;font-size:.81rem}
+.slot-days button[aria-pressed=true],.slot-choice[aria-pressed=true]:not(:disabled){color:var(--accent);border-color:var(--accent);background:#15392a}
+.slot-days button:disabled,.slot-choice:disabled{cursor:default}
+.slot-days button:disabled[aria-pressed=false],.slot-choice:disabled:not(.slot-booked,.slot-reserved){opacity:.68}
+.slot-options{border-block:1px solid var(--slot-border);padding-block:14px;margin-top:14px}
+.slot-head,.slot-totals div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.slot-bulk{display:flex;gap:7px;margin-bottom:10px}
+.slot-bulk button{min-height:29px;padding:2px 10px;border:1px solid var(--strong-line);border-radius:20px;background:transparent;color:var(--muted);font-size:.84rem}
+.slot-bulk button:not(:disabled):hover{border-color:var(--accent);color:var(--text)}
+.slot-bulk button:disabled{opacity:.55}
+.slot-group{margin-top:12px}
+.slot-group h4{margin-bottom:6px;color:var(--muted);font-size:.85rem;font-weight:550}
+.slot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.slot-choice{display:grid;place-content:center;gap:2px;min-height:54px;padding:5px;text-align:center;font-size:.9rem}
+.slot-choice small{font-size:.75rem}
+.slot-choice.slot-booked{color:#b6e2d3;background:#22342e;border-color:#476a5e}
+.slot-choice.slot-reserved{color:var(--warning);background:#2e2619;border-color:#524631}
+.slot-totals{display:grid;gap:8px;margin:12px 0 0}
+.slot-totals dt{color:var(--muted)}
+.slot-totals dd{margin:0}
+.slot-save{width:100%;min-height:44px}
+.training-payment-methods legend{padding:0;margin-bottom:9px;font-weight:700}
 .booking-identity .trainer-avatar{width:clamp(56px,9vw,95px);height:clamp(68px,11vw,120px)}
 .booking-price{margin:9px 0 0;color:var(--muted)}
 .booking-price strong,.training-payment h2>.icon{color:var(--accent)}
@@ -670,6 +720,6 @@ input::placeholder,textarea::placeholder{color:var(--dim)}
 .training-pay:disabled{background:#263a2f;color:var(--muted);box-shadow:none;cursor:default}
 @media(max-width:530px){
  .training-slots{grid-template-columns:repeat(2,minmax(0,1fr))}
- .trainer-edit-slot{grid-template-columns:minmax(0,1fr) auto}
+ .slot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .trainer-actions .button,.trainer-card-footer .button{font-size:.8rem}
 }

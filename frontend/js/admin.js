@@ -459,6 +459,7 @@ Gym.ownerTrainers = async function ({ $, api, content, state, signal, dialog, co
   let rows = [];
   let request;
   let previous;
+  let refreshSlots;
   content.innerHTML = `<section class="panel trainer-workspace">
     <header class="owner-section-head"><h1>Trainer management</h1><button type="button" class="button primary" data-trainer-action="add">${icon("plus")} Add trainer</button></header>
     <div class="member-tabs" role="group" aria-label="Filter trainers">${tabs.map(([key, label]) =>
@@ -552,50 +553,152 @@ Gym.ownerTrainers = async function ({ $, api, content, state, signal, dialog, co
   }
 
   function manageSlots(row) {
-    const modal = dialog("Manage slots · " + row.name, `<form class="stack">
-      <fieldset class="training-weekdays"><legend>Working days</legend>${weekdays.map(([day, label]) =>
-        '<label class="check-field"><input type="checkbox" name="day" value="' + day + '"' +
-        (row.workingDays.includes(day) ? " checked" : "") + '> ' + label + '</label>').join("")}</fieldset>
-      <p class="muted">Each slot repeats on the selected days and lasts one hour. Times use ${esc(state.timezone)}.</p>
-      <div data-slots class="stack"></div><button type="button" class="button secondary" data-add-slot>Add slot</button>
-      <div data-feedback class="form-feedback" role="alert" hidden></div><button class="button primary">Save schedule</button></form>`, "wide");
+    const modal = dialog("Manage slots", `<form class="slot-manager">
+      <p class="muted slot-manager-intro">${esc(row.name)} · Training availability</p>
+      <div data-schedule><div class="skeleton"></div></div>
+      <div data-feedback class="form-feedback" role="alert" hidden></div>
+      <button class="button primary slot-save" disabled>Save schedule</button></form>`, "wide");
     const form = $("form", modal);
-    const slots = $("[data-slots]", form);
-    function addSlot(slot = {}) {
-      const occupied = ["booked", "reserved"].includes(slot.status);
-      const item = document.createElement("div");
-      item.className = "trainer-edit-slot";
-      item.dataset.slotId = slot._id || "";
-      item.innerHTML = field("start", occupied ? "Start time · " + (slot.status === "booked" ? "Booked" : "Reserved") : "Start time", slot.start || "", "time", { required: "", ...(occupied && { readonly: "" }) }) +
-        '<label class="check-field"><input type="checkbox" name="enabled" ' + (slot.active !== false ? "checked" : "") +
-        '> Enabled</label>' + (occupied ? status(slot.status) : '<button type="button" class="button secondary" data-remove-slot>Remove</button>');
-      slots.append(item);
+    const host = $("[data-schedule]", form);
+    const save = $(".slot-save", form);
+    const endpoint = base + "/" + row._id + "/schedule";
+    const groups = [["Morning", 0, 12], ["Afternoon", 12, 17], ["Evening", 17, 24]];
+    let schedule;
+    let workingDays;
+    let selected;
+    let saving = false;
+    let request;
+
+    const protectedSlot = (slot) => ["booked", "reserved"].includes(slot.status);
+    const fits = (slot) => workingDays.size > 0 && [...workingDays].every((day) => slot.days.includes(day));
+    const selectedSlot = (slot) => protectedSlot(slot) || (selected.has(slot.start) && fits(slot));
+    const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    const overlaps = (slot, other) => slot.start !== other.start && Math.abs(minutes(slot.start) - minutes(other.start)) < 60;
+
+    function render(focus) {
+      const protectedSlots = schedule.slots.filter(protectedSlot);
+      const selectedSlots = schedule.slots.filter(selectedSlot);
+      const enabledCount = selectedSlots.filter((slot) => !protectedSlot(slot) || slot.active).length;
+      const overlapsSelected = (slot) => selectedSlots.some((other) => overlaps(slot, other));
+      const dayCount = workingDays.size;
+      const upcoming = schedule.effectiveFrom && schedule.effectiveFrom > schedule.today;
+      const makeSlot = (slot) => {
+        const occupied = protectedSlot(slot);
+        const enabled = selectedSlot(slot) && !occupied;
+        const unavailable = !fits(slot) || (!enabled && overlapsSelected(slot));
+        const label = occupied ? (slot.status === "booked" ? "Booked" : "Reserved") : enabled ? "Available" :
+          !dayCount ? "Select working days" : !fits(slot) ? "Outside opening hours" : unavailable ? "Overlaps another slot" : "Unavailable";
+        return `<button type="button" class="slot-choice ${occupied ? "slot-" + slot.status : ""}" data-time="${slot.start}"
+          aria-pressed="${enabled || (occupied && slot.active)}" ${occupied || unavailable ? "disabled" : ""}>
+          <span>${trainingTime(slot.start, true)}</span><small>${label}</small></button>`;
+      };
+      const options = groups.map(([title, from, to]) => {
+        const slots = schedule.slots.filter((slot) => !protectedSlot(slot) &&
+          Number(slot.start.slice(0, 2)) >= from && Number(slot.start.slice(0, 2)) < to);
+        return slots.length ? `<section class="slot-group"><h4>${title}</h4><div class="slot-grid">${slots.map(makeSlot).join("")}</div></section>` : "";
+      }).join("");
+      const protectedGroups = ["booked", "reserved"].map((kind) => {
+        const rows = protectedSlots.filter((slot) => slot.status === kind);
+        return rows.length ? `<section class="slot-group"><h4>${kind === "booked" ? "Booked slots" : "Reserved slots"}</h4>
+          <div class="slot-grid">${rows.map(makeSlot).join("")}</div></section>` : "";
+      }).join("");
+      host.innerHTML = `<section class="slot-working-days"><h3>Working days</h3>
+        <div class="slot-days" role="group" aria-label="Working days">${weekdays.map(([day, label]) =>
+          `<button type="button" data-day="${day}" aria-pressed="${workingDays.has(day)}"
+            ${protectedSlots.length || !schedule.openingDays.includes(day) ? "disabled" : ""}>${label}</button>`).join("")}</div>
+        ${protectedSlots.length ? '<p class="muted">Working days are locked while a slot is booked or reserved.</p>' : ""}
+        ${upcoming ? '<p class="muted">Using gym hours from ' + Gym.dateKey(schedule.effectiveFrom) + '.</p>' : ""}</section>
+        <section class="slot-options"><div class="slot-head"><h3>Available time slots</h3><span class="accent">${enabledCount} selected</span></div>
+        <p class="muted">${schedule.openingDays.length ? "Select hours that fit every selected day · " + esc(schedule.timezone) :
+          'Set opening hours in <a class="text-link" href="/admin.html?view=operations">Gym operations</a> to enable training slots.'}</p>
+        <div class="slot-bulk"><button type="button" data-bulk="select" ${schedule.slots.some((slot) => !protectedSlot(slot) && fits(slot) && !selectedSlot(slot) && !overlapsSelected(slot)) ? "" : "disabled"}>Select all</button>
+          <button type="button" data-bulk="clear" ${selected.size ? "" : "disabled"}>Clear all</button></div>
+        ${options}${protectedGroups}</section>
+        <dl class="slot-totals"><div><dt>Working days</dt><dd>${dayCount} ${dayCount === 1 ? "day" : "days"}/week</dd></div>
+          <div><dt>Enabled training slots</dt><dd>${enabledCount} ${enabledCount === 1 ? "hour" : "hours"}/day</dd></div></dl>`;
+      save.disabled = saving;
+      if (focus) $(focus, host)?.focus({ preventScroll: true });
     }
-    row.slots.forEach(addSlot);
-    form.addEventListener("click", (event) => {
-      if (event.target.closest("[data-add-slot]")) {
-        addSlot();
-        $("input", slots.lastElementChild).focus();
+
+    async function loadSchedule() {
+      if (saving || signal.aborted || !modal.open) return;
+      request?.abort();
+      request = new AbortController();
+      const current = AbortSignal.any([signal, request.signal]);
+      try {
+        const data = await api(endpoint, { signal: current });
+        if (current.aborted) return;
+        schedule = data;
+        const occupied = schedule.slots.filter(protectedSlot);
+        if (!workingDays || occupied.length) workingDays = new Set(schedule.workingDays);
+        if (!selected) selected = new Set(schedule.slots.filter((slot) => slot.active && !protectedSlot(slot)).map((slot) => slot.start));
+        if (!occupied.length) workingDays = new Set([...workingDays].filter((day) => schedule.openingDays.includes(day)));
+        selected = new Set(schedule.slots.filter((slot) => selected.has(slot.start) && !protectedSlot(slot) &&
+          fits(slot) && !occupied.some((other) => overlaps(slot, other))).map((slot) => slot.start));
+        render();
+      } catch (error) {
+        if (!current.aborted) {
+          save.disabled = true;
+          errorPanel(host, error, loadSchedule);
+        }
       }
-      event.target.closest("[data-remove-slot]")?.closest("[data-slot-id]").remove();
+    }
+
+    form.addEventListener("click", (event) => {
+      const control = event.target.closest("[data-day],[data-time],[data-bulk]");
+      if (!control || saving) return;
+      const { day, time, bulk } = control.dataset;
+      if (day !== undefined) {
+        const value = Number(day);
+        if (workingDays.has(value)) workingDays.delete(value);
+        else workingDays.add(value);
+        // Discard choices that no longer fit the new combination of days.
+        selected = new Set(schedule.slots.filter((slot) => selected.has(slot.start) && fits(slot)).map((slot) => slot.start));
+        render('[data-day="' + day + '"]');
+      } else if (time) {
+        if (selected.has(time)) selected.delete(time);
+        else selected.add(time);
+        render('[data-time="' + time + '"]');
+      } else {
+        if (bulk === "clear") selected.clear();
+        else for (const slot of schedule.slots) {
+          if (!protectedSlot(slot) && fits(slot) && !schedule.slots.some((other) => selectedSlot(other) && overlaps(slot, other))) {
+            selected.add(slot.start);
+          }
+        }
+        render('[data-bulk="' + bulk + '"]');
+      }
     });
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (!schedule || saving) return;
       feedback(form);
+      saving = true;
+      request?.abort();
       const body = {
-        workingDays: new FormData(form).getAll("day").map(Number),
-        slots: Gym.all("[data-slot-id]", slots).map((slot) => ({
-          ...(slot.dataset.slotId && { _id: slot.dataset.slotId }),
-          start: $("[name=start]", slot).value, active: $("[name=enabled]", slot).checked,
+        workingDays: [...workingDays],
+        slots: schedule.slots.filter(selectedSlot).map((slot) => ({
+          ...(slot._id && { _id: slot._id }), start: slot.start, active: protectedSlot(slot) ? slot.active : true,
         })),
       };
       try {
-        await busy(event.submitter, () => api(base + "/" + row._id + "/schedule", { method: "PUT", body }));
+        await busy(save, () => api(endpoint, { method: "PUT", body }));
         modal.close();
         toast("Schedule saved");
         await load(page, true);
-      } catch (error) { feedback(form, error.message); }
+      } catch (error) {
+        feedback(form, error.message);
+        saving = false;
+        await loadSchedule();
+      }
     });
+    refreshSlots = loadSchedule;
+    modal.addEventListener("close", () => {
+      request?.abort();
+      refreshSlots = undefined;
+    }, { once: true });
+    loadSchedule();
   }
 
   async function members(row) {
@@ -651,7 +754,7 @@ Gym.ownerTrainers = async function ({ $, api, content, state, signal, dialog, co
       if (["approve", "reject", "approve-cash", "decline-cash"].includes(trainerAction)) await review(row, trainerAction, control);
     } catch (error) { toast(error.message, "error"); }
   });
-  onLive(["training", "membership", "finance"], () => load());
+  onLive(["training", "membership", "finance", "gym"], () => Promise.all([load(), refreshSlots?.()]));
   const timer = setInterval(() => load(), 60000);
   signal.addEventListener("abort", () => clearInterval(timer), { once: true });
   await load();

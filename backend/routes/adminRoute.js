@@ -36,6 +36,7 @@ router.post("/trainers/requests/:id/reject", trainers.reject);
 router.post("/trainers/payments/:id/approve", payment.approveTrainingCash);
 router.post("/trainers/payments/:id/reject", payment.rejectTrainingCash);
 router.put("/trainers/:id", trainers.update);
+router.get("/trainers/:id/schedule", trainers.scheduleOptions);
 router.put("/trainers/:id/schedule", trainers.schedule);
 router.get("/trainers/:id/members", trainers.members);
 router.get("/attendance", attendance.all);

@@ -23,7 +23,7 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
   const app = require("../app");
   const connect = require("../utils/dbConnection");
   const { addMember } = require("../controllers/userController");
-  const { Attendance, Payment, Membership, PersonalTraining } = require("../models");
+  const { Attendance, Payment, Membership, PersonalTraining, GymOperation } = require("../models");
   const cashfree = require("../services/cashfreeService");
   const { dayAt } = require("../utils/dates");
 
@@ -55,6 +55,13 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
   const owner = await post("/user/login", { identifier: credentials.email, password: credentials.password });
   assert.equal(owner.status, 200);
   let ash, ishan, plan, trainer;
+
+  async function seedTrainerHours(sub) {
+    const schedule = await GymOperation.create({ kind: "schedule", ownerId: owner.data.user._id, starts: dayAt(),
+      hours: [1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: weekday === 2 ? "07:00" : "06:00", closes: "20:00" })),
+    });
+    sub.after(() => GymOperation.deleteOne({ _id: schedule._id }));
+  }
 
   await t.test("Express serves pages and compiled frontend assets", async () => {
     const assets = [
@@ -92,7 +99,7 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.ok(trials.some((result) => result.status === 429));
   });
 
-  await t.test("owner member, plan and trainer management", async () => {
+  await t.test("owner member, plan and trainer management", async (sub) => {
     const created = await post("/admin/members", { ...regularUser, email: "owner-created@example.test", name: "Owner Created" }, owner.cookie);
     assert.equal(created.status, 201);
     assert.equal((await get("/admin/members?q=Owner%20Created", owner.cookie)).data.total, 1);
@@ -109,7 +116,13 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.ok(trainer._id);
     assert.equal((await put("/admin/trainers/" + trainer._id, { ...trainerFields, bio: "New profile" }, owner.cookie)).data.bio, "New profile");
     assert.equal((await get("/trainers")).data.total, 1);
-    const schedule = await put("/admin/trainers/" + trainer._id + "/schedule",
+    await seedTrainerHours(sub);
+    const endpoint = "/admin/trainers/" + trainer._id + "/schedule";
+    const options = await get(endpoint, owner.cookie);
+    assert.equal(options.status, 200);
+    assert.deepEqual(options.data.slots.find((slot) => slot.start === "06:00").days, [1, 3, 4, 5, 6]);
+    assert.equal((await put(endpoint, { workingDays: [1, 2], slots: [{ start: "06:00", active: true }] }, owner.cookie)).status, 400);
+    const schedule = await put(endpoint,
       { workingDays: [1, 2, 3, 4, 5, 6], slots: [{ start: "07:00", active: true }] }, owner.cookie);
     assert.equal(schedule.status, 200);
     assert.equal((await post("/trainers/" + trainer._id + "/request", { slotId: schedule.data.slots[0]._id }, ash.cookie)).status, 409);
@@ -404,7 +417,8 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     assert.match(await csv.text(), /"'=Finance Fixture"/);
   });
 
-  await t.test("training reservations prevent double booking and cash activates training only", async () => {
+  await t.test("training reservations prevent double booking and cash activates training only", async (sub) => {
+    await seedTrainerHours(sub);
     await put("/admin/trainers/" + trainer._id, trainerFields, owner.cookie);
     const { data: listing } = await get("/trainers");
     const slotId = listing.items.find((row) => row._id === trainer._id).slots[0]._id;
@@ -419,6 +433,9 @@ test("GymPulse API with a local MongoDB replica set", { skip: !testUri }, async 
     const { cookie, data: { user } } = members[winner];
     const gymPeriods = await Membership.countDocuments({ userId: user._id });
     const booking = decisions[winner].data;
+    assert.equal((await put("/admin/trainers/" + trainer._id + "/schedule", {
+      workingDays: [1, 2, 3, 4, 5, 6], slots: [{ _id: slotId, start: "07:00", active: false }],
+    }, owner.cookie)).status, 409);
     const cash = await post("/payment/cash", { trainingId: booking._id, amountPaise: 1, acceptTerms: true }, cookie);
     assert.equal(cash.status, 201);
     assert.equal(cash.data.amountPaise, trainerFields.pricePaise);

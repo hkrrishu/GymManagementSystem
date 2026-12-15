@@ -10,12 +10,12 @@ Gym.attendanceProgress = async function ({ $, api, dialog, signal, toast, onLive
     $("[data-current-streak]").textContent = data.current + (data.current === 1 ? " day" : " days");
     $("[data-best-streak]").textContent = data.longest + (data.longest === 1 ? " day" : " days");
     $("[data-goal-count]").textContent = goal.completed + " / " + goal.target + " visits";
+    $("[data-goal-percent]").textContent = goal.percentage + "%";
     progress.setAttribute("aria-valuenow", goal.percentage);
-    $("span", progress).style.setProperty("--progress", goal.percentage + "%");
+    progress.setAttribute("aria-valuetext", goal.completed + " of " + goal.target + " visits");
+    progress.style.setProperty("--progress", goal.percentage + "%");
     $("[data-goal-message]").textContent = !goal.openingDays ? "No opening days are scheduled this month." :
-      !goal.remaining ? "Monthly goal reached." : goal.completed ?
-        goal.remaining + (goal.remaining === 1 ? " visit left" : " visits left") + " to reach your goal." :
-        "Every workout counts. Start your streak today.";
+      !goal.remaining ? "Monthly goal reached." : goal.remaining + (goal.remaining === 1 ? " visit" : " visits") + " to reach your goal.";
   }
 
   async function refresh() {
@@ -104,6 +104,6 @@ Gym.attendanceProgress = async function ({ $, api, dialog, signal, toast, onLive
     load();
   });
 
-  onLive(["attendance"], () => Promise.all([refresh(), refreshDetails?.()]));
+  onLive(["attendance", "gym"], () => Promise.all([refresh(), refreshDetails?.()]));
   await refresh();
 };

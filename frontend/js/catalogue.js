@@ -307,7 +307,7 @@
           <form class="stack booking-form"><h3>Select your training slot</h3><p class="muted">${trainingDays(trainer.workingDays)} · One-hour sessions · ${esc(trainer.timezone)}</p>
           <div class="training-slots" role="group" aria-label="Training times">${trainer.slots.filter((slot) => slot.active || slot.status === "booked" || slot.status === "reserved").map((slot) =>
             `<button type="button" data-slot="${slot._id}" aria-pressed="false" ${slot.status !== "available" ? "disabled" : ""}>${trainingTime(slot.start)}
-              <small>${slot.status === "available" ? "Available" : slot.status === "reserved" ? "Reserved" : "Booked"}</small></button>`).join("") || '<p class="muted">No slots are configured.</p>'}</div>
+              <small>${({ available: "Available", reserved: "Reserved", booked: "Booked", disabled: "Unavailable" })[slot.status]}</small></button>`).join("") || '<p class="muted">No slots are configured.</p>'}</div>
           <dl class="training-summary booking-total"><div><dt>Selected slot</dt><dd data-selected>Choose a slot</dd></div><div><dt>Duration</dt><dd>${account.durationDays} days</dd></div>
           <div><dt>Total payable</dt><dd class="accent">${money(trainer.pricePaise)}</dd></div></dl>
           <div data-feedback class="form-feedback" role="alert" hidden></div>
@@ -388,7 +388,7 @@
         }
       } catch (error) { toast(error.message, "error"); }
     });
-    onLive(["training", "membership", "finance"], () => refresh());
+    onLive(["training", "membership", "finance", "gym"], () => refresh());
     if (member) {
       const timer = setInterval(() => refresh(), 60000);
       signal.addEventListener("abort", () => clearInterval(timer), { once: true });

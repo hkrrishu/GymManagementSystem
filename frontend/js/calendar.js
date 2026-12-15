@@ -2,6 +2,7 @@ window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, in
   const { $, icon, dateKey, time, empty } = Gym;
   let month = state.month || initialToday.slice(0, 7);
   let request;
+  let selectedDay;
   const monthText = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
   async function load(focus) {
@@ -16,22 +17,26 @@ window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, in
       const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
       const offset = (first.getUTCDay() + 6) % 7;
       const days = new Map(data.items.map((row) => [row.attendanceDate, row]));
-      const headings = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => '<span class="weekday">' + name + "</span>").join("");
+      if (!days.has(selectedDay)) selectedDay = compact && days.has(data.today) ? data.today : undefined;
+      const headings = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) =>
+        `<span class="weekday" aria-label="${name}">${compact ? name[0] : name}</span>`).join("");
+      const details = (record) => dateKey(record.attendanceDate) + " · " + time(record.checkedInAt, data.timezone);
       const cells = Array.from({ length: last }, (_, index) => {
         const day = index + 1;
         const key = month + "-" + String(day).padStart(2, "0");
-        const classes = "calendar-day" + (key === data.today ? " today" : "") + (key > data.today ? " future" : "");
+        const classes = "calendar-day" + (key === data.today ? " today" : "") + (key > data.today ? " future" : "") + (key === selectedDay ? " selected" : "");
         const current = key === data.today ? ' aria-current="date"' : "";
         return days.has(key)
-          ? `<button type="button" class="${classes} marked" data-day="${key}" aria-pressed="false"${current} aria-label="${dateKey(key)}, attended">${day}<span class="status-dot"></span></button>`
+          ? `<button type="button" class="${classes} marked" data-day="${key}" aria-pressed="${key === selectedDay}"${current} aria-label="${dateKey(key)}, attended">${day}<span class="status-dot"></span></button>`
           : `<span class="${classes}"${current} aria-label="${dateKey(key)}">${day}</span>`;
       }).join("");
       const summary = compact ? "" : " · " + data.total + (data.total === 1 ? " visit" : " visits");
-      host.innerHTML = `<div class="calendar-top"><div><h2>Attendance calendar</h2><p class="muted">${monthText.format(first)}${summary}</p></div>
-        <div><button type="button" class="icon-button" data-shift="-1" aria-label="Previous month">${icon("chevron-left")}</button>
-        <button type="button" class="icon-button" data-shift="1" aria-label="Next month">${icon("chevron-right")}</button></div></div>
+      const previous = `<button type="button" class="icon-button" data-shift="-1" aria-label="Previous month">${icon("chevron-left")}</button>`;
+      const next = `<button type="button" class="icon-button" data-shift="1" aria-label="Next month">${icon("chevron-right")}</button>`;
+      host.innerHTML = (compact ? `<h2>Attendance</h2><div class="calendar-month">${previous}<span class="muted">${monthText.format(first)}</span>${next}</div>` :
+        `<div class="calendar-top"><div><h2>Attendance calendar</h2><p class="muted">${monthText.format(first)}${summary}</p></div><div>${previous}${next}</div></div>`) + `
         <div class="calendar-grid" aria-label="${monthText.format(first)}">${headings}${'<span aria-hidden="true"></span>'.repeat(offset)}${cells}</div>
-        <p class="calendar-result" aria-live="polite">${data.total ? "Select a green date to see your check-in time." : "No visits recorded this month."}</p>`;
+        <p class="calendar-result" aria-live="polite">${selectedDay ? details(days.get(selectedDay)) : data.total ? "Select a check-in to see its time." : "No visits recorded this month."}</p>`;
       if (focus) $("[data-shift='" + focus + "']", host).focus();
       for (const button of Gym.all("[data-day]", host)) {
         button.addEventListener("click", () => {
@@ -41,8 +46,8 @@ window.mountAttendanceCalendar = async function mountAttendanceCalendar(host, in
           }
           button.classList.add("selected");
           button.setAttribute("aria-pressed", "true");
-          const record = days.get(button.dataset.day);
-          $(".calendar-result", host).textContent = dateKey(record.attendanceDate) + " · " + time(record.checkedInAt, data.timezone) + " (" + data.timezone + ")";
+          selectedDay = button.dataset.day;
+          $(".calendar-result", host).textContent = details(days.get(selectedDay));
         });
       }
     } catch (error) {

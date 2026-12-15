@@ -3,7 +3,7 @@ const { Trainer, PersonalTraining, Membership } = require("../models");
 const training = require("../services/trainingService");
 const { refreshExpiredTraining } = require("./paymentController");
 const { publish } = require("../services/events");
-const { activeAt } = require("../utils/dates");
+const { activeAt, dayAt } = require("../utils/dates");
 const { timezone } = require("../utils/config");
 const validate = require("../utils/validation");
 
@@ -25,7 +25,8 @@ function certifications(values) {
   return values.map((value) => validate.text(value, "Certification", 120));
 }
 
-async function availability(trainers, now) {
+async function availability(trainers, now, hours) {
+  const openingHours = hours ?? (await training.gymSchedule(now))?.hours ?? [];
   const holds = await PersonalTraining.find({
     trainerId: { $in: trainers.map((row) => row._id) }, ...training.held(now),
   }).select("trainerId slotId status startsAt expiresAt").lean();
@@ -34,8 +35,9 @@ async function availability(trainers, now) {
     const assigned = relevant.filter((hold) => hold.status === "purchased" && hold.startsAt <= now);
     const slots = (row.slots || []).map((slot) => {
       const occupying = relevant.filter((hold) => String(hold.slotId) === String(slot._id));
+      const open = training.withinHours(slot.start, row.workingDays || [], openingHours);
       const status = occupying.some((hold) => hold.status === "purchased") ? "booked" :
-        occupying.length ? "reserved" : slot.active && row.active ? "available" : "disabled";
+        occupying.length ? "reserved" : slot.active && row.active && open ? "available" : "disabled";
       return { ...slot, status };
     });
     return { ...row, workingDays: row.workingDays || [], slots,
@@ -67,7 +69,21 @@ exports.update = async (req, res) => {
   res.json(trainer);
 };
 
-const minutes = (start) => Number(start.slice(0, 2)) * 60 + Number(start.slice(3));
+exports.scheduleOptions = async (req, res) => {
+  const trainer = await Trainer.findById(validate.id(req.params.id)).lean();
+  if (!trainer) validate.fail(404, "Trainer not found");
+  const now = new Date();
+  const schedule = await training.gymSchedule(now, null, true);
+  const hours = schedule?.hours || [];
+  const [row] = await availability([trainer], now, hours);
+  const existing = new Map(row.slots.map((slot) => [slot.start, slot]));
+  const starts = new Set([...training.slotStarts(hours), ...existing.keys()]);
+  res.json({
+    workingDays: row.workingDays, openingDays: hours.map((hour) => hour.weekday),
+    effectiveFrom: schedule?.starts, today: dayAt(now), timezone,
+    slots: [...starts].sort().map((start) => ({ start, active: false, ...existing.get(start), days: training.slotDays(start, hours) })),
+  });
+};
 
 exports.schedule = async (req, res) => {
   const id = validate.id(req.params.id);
@@ -77,25 +93,43 @@ exports.schedule = async (req, res) => {
   if (!Array.isArray(slots) || slots.length > 24) validate.fail(400, "Configure up to 24 training slots");
   const workingDays = [...days].sort((a, b) => (a + 6) % 7 - (b + 6) % 7);
   const schedule = slots.map((slot) => {
-    if (!slot || typeof slot.start !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(slot.start) || minutes(slot.start) > 1380) {
+    if (!slot || typeof slot.start !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(slot.start) || training.minutes(slot.start) > 1380) {
       validate.fail(400, "Use a start time between 00:00 and 23:00 for each one-hour slot");
     }
     return { ...(slot._id && { _id: validate.id(slot._id) }), start: slot.start, active: validate.active(slot.active) };
   }).sort((a, b) => a.start.localeCompare(b.start));
   if (!workingDays.length && schedule.some((slot) => slot.active)) validate.fail(400, "Select working days for the active slots");
-  if (schedule.some((slot, index) => index && minutes(slot.start) - minutes(schedule[index - 1].start) < 60)) {
-    validate.fail(400, "Training slots must not overlap");
-  }
+  if (new Set(schedule.map((slot) => slot.start)).size !== schedule.length) validate.fail(400, "Training slot times must be unique");
   const row = await mongoose.connection.transaction(async (session) => {
     const trainer = await training.lockTrainer(id, session);
     if (!trainer) validate.fail(404, "Trainer not found");
     const supplied = schedule.map((slot) => slot._id).filter(Boolean);
     if (new Set(supplied).size !== supplied.length || supplied.some((slot) => !trainer.slots.id(slot))) validate.fail(400, "Unknown training slot");
-    const occupied = await PersonalTraining.find({ trainerId: id, ...training.held(new Date()) }).distinct("slotId").session(session);
+    const now = new Date();
+    const occupied = await PersonalTraining.find({ trainerId: id, ...training.held(now) }).distinct("slotId").session(session);
+    const protectedIds = new Set(occupied.map(String));
     const slotsById = new Map(schedule.map((slot) => [slot._id, slot]));
-    if (occupied.length && (trainer.workingDays.join() !== workingDays.join() || occupied.some((id) =>
-      slotsById.get(String(id))?.start !== trainer.slots.id(id)?.start))) {
-      validate.fail(409, "Working days and occupied slot times can change once current bookings and reservations end. You can disable future bookings now.");
+    if (occupied.length && (trainer.workingDays.join() !== workingDays.join() || occupied.some((slotId) => {
+      const next = slotsById.get(String(slotId));
+      const previous = trainer.slots.id(slotId);
+      return !next || next.start !== previous?.start || next.active !== previous.active;
+    }))) {
+      validate.fail(409, "Working days and booked or reserved slots cannot change while occupied");
+    }
+    const hours = (await training.gymSchedule(now, session, true))?.hours || [];
+    const openDays = new Set(hours.map((hour) => hour.weekday));
+    const starts = training.slotStarts(hours);
+    if (!occupied.length && workingDays.some((day) => !openDays.has(day))) validate.fail(400, "Choose working days when the gym is open");
+    const enabled = schedule.filter((slot) => slot.active || protectedIds.has(slot._id));
+    if (enabled.some((slot, index) => index && training.minutes(slot.start) - training.minutes(enabled[index - 1].start) < 60)) {
+      validate.fail(400, "Enabled training slots cannot overlap");
+    }
+    for (const slot of enabled) {
+      if (protectedIds.has(slot._id)) continue;
+      const existing = trainer.slots.id(slot._id);
+      if ((!starts.has(slot.start) && existing?.start !== slot.start) || !training.withinHours(slot.start, workingDays, hours)) {
+        validate.fail(400, "Choose one-hour slots within gym opening hours on every selected day");
+      }
     }
     trainer.set({ workingDays, slots: schedule });
     return trainer.save({ session });
